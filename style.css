@@ -186,3 +186,50 @@ button:disabled{cursor:default;opacity:.66}
  html.dotActive,html.dotActive *,html.dotActive dialog::backdrop{cursor:none!important}
  html.dotActive #mouseDot{display:block}
 }
+.box,#account{border:1px solid var(--line);background:var(--card);color:var(--plum);padding:9px 13px;border-radius:var(--corner);font-size:14px;height:auto}
+#account{background:var(--action);color:white;border:0}
+.filters{max-width:100%;gap:6px}.filters>*{max-width:100%}
+.exit{font-size:26px;width:36px;height:36px}
+#tree,#events,.pairFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#tree{margin:16px 0;max-height:44vh;overflow:auto}
+#tree button,#chips button,#picked button,.drop{border:1px solid var(--line);border-radius:var(--corner);padding:12px;background:var(--paper);font-size:14px;text-align:left}
+#tree button{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#tree button span{color:var(--plum);white-space:nowrap}
+#tree button:hover,#tree button[aria-pressed=true],#picked button,#chips button{background:var(--pale);border-color:var(--plum)}
+#tree h3,#tree .back{grid-column:1/-1;margin:0}#tree .back{background:none;border:none;padding:0}
+#chips button,#picked button{padding:6px 9px;margin:8px 5px 0 0;font-size:13px}
+#picker,#workspace{width:min(680px,94%)}
+#entry{width:min(440px,94%)}#findTopic{margin-top:16px}
+#portal{grid-column:1/-1;margin-top:24px;padding:22px;border:1px solid var(--line);border-radius:var(--curve);background:var(--card);overflow-wrap:anywhere}
+#portal .row{flex-wrap:wrap}#portal .own{border-top:1px solid var(--line);padding:10px 0}
+#portal .actions{margin:4px 0}
+.speaking :is(.hero,.results,#saved,#browse){display:none}
+.speaking main.wrap{display:block}
+#events{margin-top:15px}
+#events article{background:var(--paper)}
+#events a{margin-top:auto;font-weight:bold;color:var(--plum)}
+.bio{white-space:pre-line}
+.muted,#scan,#authMsg,#saveMsg{font-size:14px;color:var(--soft)}
+.share{display:flex;align-items:start;gap:10px}.share input{width:18px;height:18px;margin:0;flex:none}
+.pairFields label{margin:4px 0;min-width:0}
+#newRole select{display:block;width:100%}
+#entry button,#commitRecord{margin-top:8px}
+#cv{padding:9px 0;border:none}
+@media(max-width:900px){
+ header .nav{height:auto;flex-wrap:wrap;gap:10px;padding:10px 0}
+ header nav{display:contents}
+ header nav #account{order:1;font-size:12px}
+ header nav :is(#browse,#saved,#customize){order:2;height:34px;flex:1;width:auto}
+ #customize span{display:inline}
+ #customize{font-size:12px}
+}
+@media(max-width:600px){
+ #events,.pairFields{grid-template-columns:1fr}
+ #tree button{font-size:13px;padding:9px}
+ #picker,#workspace,#entry,#portal{padding:14px}
+ .filters select,.box{font-size:13px;padding:8px;max-width:100%}
+ #portal .actions button{padding:8px}
+}
+@media(min-width:1101px){
+ [data-nav=Sidebar] #account{white-space:normal;padding:8px 4px;font-size:12px}
+}

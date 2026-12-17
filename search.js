@@ -47,11 +47,12 @@ const concepts = [
  'bengaluru|bangalore','guwahati|iitg','hyderabad|iith',
  'diversity|inclusion|inclusive|dei','women empowerment|empowering women|women leaders',
  'journalism|journalist|news media','author|authors|writing|writer',
+ 'chemical engineering|chemical engineer|chemical engineers|chem eng|chemeng|process engineering',
  'digital transformation|digitization|digitalisation|digitisation'
 ].map(x=>x.split('|'))
 const links=[[0,10],[0,11],[0,12],[1,6],[1,9],[2,3],[6,7],[6,8],[16,17],[18,19],[20,21],[27,28],[29,30],[29,31]]
 const norm=s=>' '+s.toLowerCase().normalize('NFKD').replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim()+' '
-const stop=new Set('a about across also an and any are as at based be both by can conference could deliver discuss do event experience experienced expert experts expertise field find for from give giving guest has have help how i in india indian institute interested into is it keynote like looking me need of on or our person please related research seminar session someone speak speaker speakers speaking student students talk talks that the their to us use uses using want we what who will with work working worked workshop would'.split(' '))
+const stop=new Set('a applies applying applied across about also an and any are as at based be both by can conference could deliver discuss do event experience experienced expert experts expertise field find for from give giving guest has have help how i in india indian institute interested into is it keynote like looking me need of on or our person please related research seminar session someone speak speaker speakers speaking student students talk talks that the their to us use uses using want we what who will with work working worked workshop would'.split(' '))
 // Consume longer phrases first, so "mental health" alone does not imply clinical medicine.
 const phrases=concepts.flatMap((group,id)=>group.map(term=>({term,id,text:norm(term)})))
  .sort((a,b)=>b.text.length-a.text.length)
@@ -71,7 +72,7 @@ function engine(data){
  const docs=data.map(p=>{
   // Names are searchable separately. Do not combine a surname with a job title.
   const name=norm(p.name),skills=p.skills.map(norm)
-  const parts=[...p.skills,p.org,p.role,p.department].filter(Boolean)
+  const parts=[...p.skills,p.org,p.role,p.department,p.bio,p.experience].filter(Boolean)
   const terms=new Map(),text=parts.map(norm).join('|')
   for(const [index,part] of parts.entries()){
    for(const [id,term] of parse(part).terms){

@@ -1,0 +1,10 @@
+#!/bin/sh
+note=$(git diff --cached --diff-filter=A --name-only -- 'docs/changes/[0-9]*.md' | head -n1)
+if [ -n "$note" ]; then
+  for heading in Goal Method Checks Recovery; do
+    git show ":$note" | grep -qx "## $heading" || { echo "Missing $heading in $note"; exit 1; }
+  done
+else
+  echo "Add a numbered change note under docs/changes before committing."
+  exit 1
+fi

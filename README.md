@@ -2,6 +2,22 @@
 
 [Explore the directory](https://knightickkkk.github.io/speaker-connector/) · [Browse the data](speakers.json) · [Request a correction or removal](https://github.com/knightickkkk/speaker-connector/issues/new)
 
+[Commit history and troubleshooting](docs/changes/README.md) · [Build 007](docs/changes/007-portals.md)
+
+## Try the portals
+
+Use two sample accounts in the same browser while the banner says Local preview. Sign up as an organization and publish an event. Log out, sign up as a speaker, review a CV import and share a profile. Switch back and filter for registered speakers. Use separate test passwords. Clearing site data removes local records. Export Excel and JSON before changing devices or switching storage modes. Local entries do not migrate automatically.
+
+## Shared hosting
+
+For a dedicated Supabase project, apply schema.sql once in the SQL editor. Enable email signups and set the Auth site URL to the Pages address above. Set cloudURL and publicKey in store.js to the project URL and publishable key only. Keep service credentials out of the repository. Check confirmation, login, private drafts, publication, withdrawal and deletion with separate browser sessions. Log in again after session expiry. Accounts are self-registered. Shared profile details can be read by all organization accounts. Withdraw expired events to end API access.
+
+Run `python -m pip install playwright openpyxl python-docx reportlab` and `python -m playwright install chromium` for `python test_portal.py` and `python test_ui.py`. Run `npm install --no-save @electric-sql/pglite` for `node test_db.mjs`. Run `node test.js` for search and directory checks.
+
+The PDF assets are gzip copies of pdfjs-dist 4.10.38 build/pdf.min.mjs and build/pdf.worker.min.mjs in vendor/pdf.bin and vendor/pdf.worker.bin respectively. Regenerate with `gzip -n -c` on each input and retain the license notices. The DOCX and workbook helper uses fflate 0.8.4.
+
+## Public directory
+
 A public discovery tool for Indian seminar and conference organizers. The December 2026 release has 1,000 candidates in 50 primary fields, 20 per field. Each profile has one to six topic labels. A primary field helps distribute the directory across disciplines. Search uses the underlying profile.
 
 ## Contact coverage

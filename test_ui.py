@@ -24,7 +24,7 @@ def serve(route):
         return route.fulfill(status=failures.pop(), body="temporarily unavailable")
     if url.startswith(ORIGIN):
         path = urlparse(url).path.lstrip("/") or "index.html"
-        if path in ("index.html","app.js","style.css","search.js","speakers.json"):
+        if path in ("index.html","topics.js","cv.js","vendor/fflate.js","store.js","portals.js","app.js","style.css","search.js","speakers.json"):
             return route.fulfill(path=ROOT / path)
     unexpected.append(url)
     route.abort()
