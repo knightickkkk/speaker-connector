@@ -44,3 +44,5 @@ Files — .nojekyll
 [007 · Search and two-sided portal](007-portals.md)
 
 Each new commit should add a numbered Markdown entry here with Goal, Method, Checks and Recovery sections. Use the issue symptom and the affected paths to locate regressions. Include the entry number in the commit title. To see the exact commit for any note run `git log --follow -- docs/changes/007-portals.md`. Run `git config core.hooksPath .githooks` once per clone to enable the local check. GitHub web and API edits bypass local hooks, so include a note manually. Never include user records or tokens.
+
+[008 · Cloud request tests](008-cloud-checks.md)
