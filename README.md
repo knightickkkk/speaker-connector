@@ -2,13 +2,15 @@
 
 [Explore the directory](https://knightickkkk.github.io/speaker-connector/) · [Browse the data](speakers.json) · [Request a correction or removal](https://github.com/knightickkkk/speaker-connector/issues/new)
 
-[Commit history and troubleshooting](docs/changes/README.md) · [Build 007](docs/changes/007-portals.md)
+[Commit history and troubleshooting](docs/changes/README.md) · [Build 009](docs/changes/009-shared.md)
 
 ## Try the portals
 
-Use two sample accounts in the same browser while the banner says Local preview. Sign up as an organization and publish an event. Log out, sign up as a speaker, review a CV import and share a profile. Switch back and filter for registered speakers. Use separate test passwords. Clearing site data removes local records. Export Excel and JSON before changing devices or switching storage modes. Local entries do not migrate automatically.
+Choose Log in / Sign up. Create either a speaker or organization account. Confirm your email if prompted and return to the directory to log in. An organization can publish an event. A speaker can import a CV, review the details, and share the profile. Organizations can filter for registered speakers. Refresh the portal to see new records. Build 007 browser preview entries remain on the original device and do not migrate.
 
 ## Shared hosting
+
+Build 009 connects to a dedicated Mumbai project. Public email registration requires [outgoing mail configuration](https://supabase.com/docs/guides/auth/auth-smtp) and the correct Auth site URL. Run `node test_cloud.mjs` for the offline request test.
 
 For a dedicated Supabase project, apply schema.sql once in the SQL editor. Enable email signups and set the Auth site URL to the Pages address above. Set cloudURL and publicKey in store.js to the project URL and publishable key only. Keep service credentials out of the repository. Check confirmation, login, private drafts, publication, withdrawal and deletion with separate browser sessions. Log in again after session expiry. Accounts are self-registered. Shared profile details can be read by all organization accounts. Withdraw expired events to end API access.
 

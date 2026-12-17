@@ -1,5 +1,5 @@
 // Only the public Supabase client key belongs here. Never use a service key.
-const cloudURL='', publicKey=''
+const cloudURL='https://fltevkopvuvumlxuqwud.supabase.co', publicKey='sb_publishable_XbZq7KySSM4a7rlIZu_dDg_TfJwebri'
 const sharedMode=Boolean(cloudURL&&publicKey)
 const storageMode=sharedMode?'Shared portal · accounts are self-registered.':'Local preview · both roles must use this browser. Use sample data and a unique test password. Shared entries are readable on this device.'
 let session=null
@@ -9,6 +9,7 @@ async function api(path,method='GET',body,token=session?.token){
  if(method==='POST'&&path.startsWith('/rest/v1/sc_records'))headers.Prefer='resolution=merge-duplicates,return=representation'
  const r=await fetch(cloudURL+path,{method,headers,body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(15000)})
  const result=await r.json().catch(()=>null)
+ if(result?.error_code==='email_address_not_authorized'||result?.code==='email_address_not_authorized')throw Error('Public signup is waiting for the organizer to configure email delivery.')
  if(!r.ok)throw Error(result?.msg||result?.message||'Could not access your account. Please log in again.')
  return result
 }
@@ -42,10 +43,10 @@ async function signIn(email,password,kind,signup){
  email=email.trim().toLowerCase()
  if(sharedMode){
   const auth=await api('/auth/v1/'+(signup?'signup':'token?grant_type=password'),'POST',{email,password,...(signup?{data:{speaker_connector_role:kind}}:{})})
-  if(!auth.access_token)throw Error('Check your email to confirm your account, then log in.')
+  if(!auth.access_token)throw Error('Check your email to confirm your account, then return here to log in.')
   const token=auth.access_token,id=auth.user.id
   const rows=await api('/rest/v1/sc_accounts?select=kind','GET',null,token)
-  const role=rows[0]?.kind||auth.user.user_metadata.speaker_connector_role
+  const role=rows[0]?.kind||auth.user.user_metadata?.speaker_connector_role
   if(!['org','speaker'].includes(role))throw Error('Account role missing. Contact the organizer.')
   if(!rows.length)await api('/rest/v1/sc_accounts','POST',{id,kind:role},token)
   session={id,email,kind:role,token}
