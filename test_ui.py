@@ -23,7 +23,7 @@ def serve(route):
     if url == ORIGIN + "speakers.json" and failures:
         return route.fulfill(status=failures.pop(), body="temporarily unavailable")
     if url.startswith(ORIGIN):
-        path = url[len(ORIGIN):] or "index.html"
+        path = urlparse(url).path.lstrip("/") or "index.html"
         if path in ("index.html","app.js","style.css","search.js","speakers.json"):
             return route.fulfill(path=ROOT / path)
     unexpected.append(url)
@@ -43,6 +43,33 @@ with sync_playwright() as pw:
     page.goto(ORIGIN)
     page.click("#retry")
     expect(page.locator("article")).to_have_count(15)
+    def check_dot(selector, host="body"):
+        item = page.locator(selector).first
+        item.hover()
+        expect(item).to_have_css("cursor", "none")
+        expect(page.locator(host + " > #mouseDot")).to_be_visible()
+        assert page.locator("#mouseDot").count() == 1
+    check_dot("h1")
+    check_dot(".name")
+    check_dot("#customize")
+    page.click("#customize")
+    check_dot("#save","#preferences")
+    page.click('[data-key="pointer"][data-value="Native"]')
+    expect(page.locator("#mouseDot")).to_be_hidden()
+    page.click("#save")
+    page.reload()
+    page.locator("h1").hover()
+    expect(page.locator("html")).to_have_attribute("data-pointer","Native")
+    expect(page.locator("#customize")).to_have_css("cursor","pointer")
+    page.click("#customize")
+    page.click('[data-key="pointer"][data-value="White dot"]')
+    check_dot("#save","#preferences")
+    page.click("#save")
+    page.reload()
+    check_dot("article")
+    page.locator("#query").hover()
+    expect(page.locator("#mouseDot")).to_be_hidden()
+    expect(page.locator("#query")).to_have_css("cursor","text")
     page.select_option("#limit","20")
     page.click("#more")
     expect(page.locator("article")).to_have_count(40)
@@ -55,6 +82,9 @@ with sync_playwright() as pw:
     page.click("#saved")
     expect(page.locator("article")).to_have_count(1)
     name.click()
+    check_dot("#profileName","#panel")
+    page.locator("#body").hover()
+    expect(page.locator("#mouseDot")).to_be_hidden()
     assert not page.is_visible("#login")
     page.click("#compose")
     draft = parse_qs(urlparse(page.title()).query)

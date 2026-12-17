@@ -230,7 +230,7 @@ $('editor').onsubmit=async e=>{
  ['pin','Navigation behaviour',['Scroll','Sticky']],
  ['style','Navigation style',['Attached','Floating']],
  ['drawer','Settings panel',['Attached','Floating']],
- ['pointer','Pointer',['Native','White dot']]
+ ['pointer','Pointer',['White dot','Native']]
  ];
  const defaults=Object.fromEntries(settings.map(([k,l,vs])=>[k,vs[0]]));
  Object.assign(defaults,{density:'Standard',radius:'Soft'});
@@ -268,7 +268,7 @@ $('editor').onsubmit=async e=>{
  }).join('');
  el('options').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;live[b.dataset.key]=b.dataset.value;paint()});
  function close(){live={...saved};paint();dialog.close();document.body.classList.remove('editing');el('customize').focus({preventScroll:true})}
- el('customize').onclick=()=>{document.body.classList.remove('point');live={...saved};paint();el('prefHint').textContent='Preview changes here. Save them for this browser.';dialog.showModal();document.body.classList.add('editing');el('options').scrollTop=0};
+ el('customize').onclick=()=>{live={...saved};paint();el('prefHint').textContent='Preview changes here. Save them for this browser.';dialog.showModal();document.body.classList.add('editing');el('options').scrollTop=0};
  el('save').onclick=()=>{saved={...live};write(key,JSON.stringify(saved));close()};
  el('cancel').onclick=el('closeDrawer').onclick=close;
  el('restore').onclick=()=>{live={...defaults};paint();el('prefHint').textContent='Default settings previewed. Save changes to keep them.';el('options').scrollTop=0};
@@ -277,3 +277,46 @@ $('editor').onsubmit=async e=>{
  dark.addEventListener('change',paint);window.addEventListener('resize',paint);
  paint()
 })();
+
+// A modal lives above the document, so move the single dot into the open dialog.
+;(()=>{
+ const root=document.documentElement
+ const dot=document.createElement('div')
+ dot.id='mouseDot'
+ dot.setAttribute('aria-hidden','true')
+ let mouse=null
+ function clear(){
+  mouse=null
+  root.classList.remove('dotActive')
+ }
+ function draw(target){
+  if(!mouse||root.dataset.pointer!=='White dot'){
+   root.classList.remove('dotActive')
+   return
+  }
+  const {x,y}=mouse
+  const over=target||document.elementFromPoint(x,y)
+  if(!over||over.closest('input,textarea,select,[contenteditable="true"]')){
+   root.classList.remove('dotActive')
+   return
+  }
+  const host=document.querySelector('dialog[open]')||document.body
+  if(dot.parentNode!==host)host.append(dot)
+  dot.style.transform='translate3d('+(x-8)+'px,'+(y-8)+'px,0)'
+  root.classList.add('dotActive')
+ }
+ function track(e){
+  if(e.pointerType!=='mouse'){clear();return}
+  mouse={x:e.clientX,y:e.clientY}
+  draw(e.target)
+ }
+ for(const type of ['pointermove','pointerdown','pointerover'])document.addEventListener(type,track,{passive:true})
+ root.addEventListener('pointerleave',clear)
+ window.addEventListener('blur',clear)
+ document.addEventListener('visibilitychange',clear)
+ document.addEventListener('pointercancel',clear)
+ document.addEventListener('scroll',()=>draw(),{capture:true,passive:true})
+ const observer=new MutationObserver(()=>draw())
+ observer.observe(root,{attributes:true,attributeFilter:['data-pointer']})
+ for(const dialog of document.querySelectorAll('dialog'))observer.observe(dialog,{attributes:true,attributeFilter:['open']})
+})()
