@@ -28,10 +28,16 @@ Try “AI + pharma”, “rare earth metals” or a longer seminar brief. The br
 
 Edit the invitation and replace bracketed details. Open Gmail passes the draft to Gmail in another tab for review and sending. LinkedIn-only profiles need a recipient address or use Copy message.
 
-For direct sending, enable the Gmail API in a Google Cloud project, configure the OAuth consent screen and create a Web application OAuth client with authorized JavaScript origin `https://knightickkkk.github.io`. Add test users while testing. For wider access review Google's verification requirements for gmail.send. Enter the public client ID in Gmail connection settings, or set CLIENT_ID in app.js for the whole deployment. Never publish a client secret or access token.
+For direct sending, enable the Gmail API in a Google Cloud project, configure the OAuth consent screen and create a Web application OAuth client with authorized JavaScript origin `https://knightickkkk.github.io`. Add test users while testing. For wider access review Google's verification requirements for gmail.send. Enter the public client ID under Optional direct sending settings, or set CLIENT_ID in app.js for the whole deployment. Never publish a client secret or access token.
 
 Connect Gmail and choose the account. The app requests gmail.send, holds the access token in memory and sends a single MIME message after confirmation. Disconnect revokes the token when available. See [Google token model](https://developers.google.com/identity/oauth2/web/guides/use-token-model) and [messages.send](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send).
 
 ## Development
 
 Run `python -m http.server 8000` here and visit http://localhost:8000. Run `node test.js` for the release counts, unique names, email format, contact routes and ranking examples. Update the release assertions when extending speakers.json. GitHub Pages serves the root of main.
+
+### Reliability checks
+
+Run `node test.js` to validate all profiles and exact name lookups. To run the browser tests with Python, install Playwright with `python -m pip install playwright`, then run `python -m playwright install chromium` and `python test_ui.py`. Set the optional CHROMIUM environment variable to use an existing Chromium executable. The browser tests intercept requests locally, including the Gmail send endpoint, and require no credentials.
+
+The page skips malformed profiles and offers a retry if loading fails. Shortlists and preferences fall back to memory when storage is unavailable. Edited invitations stay in memory per speaker until the page is reloaded or closed. Gmail Compose opens a separate tab, where you review and send. If the direct send request times out, check Gmail's Sent folder before trying again.

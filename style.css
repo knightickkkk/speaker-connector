@@ -148,3 +148,30 @@ article,.hero,#panel{border-radius:var(--curve)}
 }
 @media(max-width:460px){#customize span{display:inline}#customize{font-size:12px;gap:4px}.brand{width:auto}}
 @media(max-width:320px){#customize span{display:none}}
+[hidden]{display:none!important}
+#storageWarning,#retry{padding:12px 16px;background:var(--pale);color:var(--ink);border-radius:var(--corner);margin:12px 0}
+#storageWarning{grid-column:1/-1}
+button:disabled{cursor:default;opacity:.66}
+#status{overflow-wrap:anywhere}
+.drawerhead small{color:var(--soft)}
+@media(max-width:760px){
+ #panel input,#panel textarea,#query{font-size:16px}
+ #panel{max-height:92dvh}
+ .drawerfoot{flex-wrap:wrap}
+ .drawerfoot button{min-height:40px}
+ .filters{max-width:100%}
+ #field{max-width:min(43vw,190px)}
+ .quick button,.tools button{min-height:34px}
+ #close{width:36px;height:36px}
+}
+@media(max-height:680px){
+ [data-template=Split] .hero{position:static}
+ .drawerhead{padding:8px 14px}
+ .drawerhead small{display:none}
+ .drawerfoot{padding:6px 10px}
+}
+@media(min-width:1101px){
+ [data-nav=Sidebar] header{z-index:5}
+ [data-nav=Sidebar][data-fold=Expanded] .brand,[data-nav=Sidebar][data-fold="On hover"] header:is(:hover,:focus-within) .brand{font:700 17px Arial,sans-serif}
+}
+.choices.font b:before{content:"Aa"}

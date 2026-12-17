@@ -52,44 +52,91 @@ const concepts = [
 const links=[[0,10],[0,11],[0,12],[1,6],[1,9],[2,3],[6,7],[6,8],[16,17],[18,19],[20,21],[27,28],[29,30],[29,31]]
 const norm=s=>' '+s.toLowerCase().normalize('NFKD').replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim()+' '
 const stop=new Set('a about across also an and any are as at based be both by can conference could deliver discuss do event experience experienced expert experts expertise field find for from give giving guest has have help how i in india indian institute interested into is it keynote like looking me need of on or our person please related research seminar session someone speak speaker speakers speaking student students talk talks that the their to us use uses using want we what who will with work working worked workshop would'.split(' '))
-const phrases=concepts.flatMap((g,i)=>g.map(w=>[norm(w),i])).sort((a,b)=>b[0].length-a[0].length)
+// Consume longer phrases first, so "mental health" alone does not imply clinical medicine.
+const phrases=concepts.flatMap((group,id)=>group.map(term=>({term,id,text:norm(term)})))
+ .sort((a,b)=>b.text.length-a.text.length)
 function parse(s){
- let t=norm(s), ids=new Set()
- for(const [w,i] of phrases)if(t.includes(w)){ids.add(i);t=t.replaceAll(w,' ')}
- return {ids,words:[...new Set(t.trim().split(/ +/).filter(w=>w.length>1&&!stop.has(w)))]}
+ let text=norm(s)
+ const terms=new Map()
+ for(const {id,term,text:phrase} of phrases){
+  if(!text.includes(phrase))continue
+  if(!terms.has(id))terms.set(id,term)
+  text=text.replaceAll(phrase,' ')
+ }
+ const words=new Set(text.trim().split(/ +/).filter(w=>w.length>1&&!stop.has(w)))
+ return {terms,words}
 }
 function engine(data){
- const df={},docs=data.map(p=>{
-  const tags=norm(p.skills.join(' ')),full=norm([p.name,p.role,p.department,p.org,...p.skills].join(' ')),ids=new Set()
-  for(const [w,i] of phrases)if(full.includes(w))ids.add(i)
-  for(const w of new Set(full.trim().split(' ')))df[w]=(df[w]||0)+1
-  return {p,tags,full,ids}
+ const df=new Map()
+ const docs=data.map(p=>{
+  // Names are searchable separately. Do not combine a surname with a job title.
+  const name=norm(p.name),skills=p.skills.map(norm)
+  const parts=[...p.skills,p.org,p.role,p.department].filter(Boolean)
+  const terms=new Map(),text=parts.map(norm).join('|')
+  for(const [index,part] of parts.entries()){
+   for(const [id,term] of parse(part).terms){
+    if(!terms.has(id))terms.set(id,{term,skill:index<skills.length})
+   }
+  }
+  const words=new Set(text.split(/[^a-z0-9]+/).filter(Boolean))
+  for(const w of words)df.set(w,1+(df.get(w)||0))
+  return {p,name,terms,text,words,skills}
  })
  return (q='',field='',route='',limit=15)=>{
-  const {ids,words}=parse(q),needle=norm(q),hits=[]
-  for(const {p,tags,full,ids:has} of docs){
-   if(field&&p.field!==field||route&&route!==p.type)continue
-   let score=0,strong=0,reasons=[],near=[]
-   for(const i of ids){
-    if(has.has(i)){
-     let term=concepts[i].slice().sort((a,b)=>b.length-a.length).find(w=>tags.includes(norm(w)))||concepts[i].find(w=>full.includes(norm(w)))
-     score+=tags.includes(norm(term))?12:8;strong++;reasons.push(term)
-    }else if(links.some(([a,b])=>a===i&&has.has(b)||b===i&&has.has(a))){score+=2;near.push(concepts[i][0])}
+  const {terms,words}=parse(q),needle=norm(q),hits=[]
+  const total=terms.size+words.size
+  const searching=!!q.trim()
+  if(searching&&!needle.trim())return []
+  for(const doc of docs){
+   const {p,name}=doc
+   if((field&&p.field!==field)||(route&&route!==p.type))continue
+   if(!searching){hits.push({p,score:0});continue}
+   if(name===needle||(needle.trim().length>1&&name.includes(needle))){
+    hits.push({p,score:name===needle?1e6:500,strong:1,total:1,reasons:['name'],near:[]})
+    continue
    }
-   for(let w of words){
-    let term=[w,w.endsWith('s')?w.slice(0,-1):w+'s'].find(v=>full.includes(norm(v)))
-    if(term){strong++;score+=Math.min(9,3+Math.log(1001/(df[term]||1)));reasons.push(term)}
+   let score=0,topics=0
+   const reasons=[],near=[]
+   for(const [id,requested] of terms){
+    const found=doc.terms.get(id)
+    if(found){
+     const exact=doc.text.includes(norm(requested))
+     const context=id>=42&&id<=46
+     if(!context)topics++
+     score+=context?5:(found.skill?12:8)+(exact&&requested.length>3?3:0)
+     reasons.push(exact&&requested.length>3?requested:found.term)
+    }else{
+     const pair=links.find(([a,b])=>(id===a&&doc.terms.has(b))||(id===b&&doc.terms.has(a)))
+     if(pair){score+=2;near.push(doc.terms.get(pair.find(i=>i!==id)).term)}
+    }
    }
-   if(q.trim()){
-    if(norm(p.name)===needle)score+=100
-    if(full.includes(needle)&&needle.trim().length>1&&strong)score+=5
-    if(!score)continue
-    score+=strong*strong*6
+   for(const word of words){
+    const variants=[word]
+    if(word.length>3)variants.push(word.endsWith('s')?word.slice(0,-1):word+'s')
+    const term=variants.find(w=>doc.words.has(w))
+    if(!term)continue
+    score+=Math.min(9,3+Math.log((data.length+1)/df.get(term)))
+    reasons.push(term)
    }
-   hits.push({p,score,strong,reasons,near,total:ids.size+words.length})
+   if(!score)continue
+   const strong=reasons.length
+   if(doc.text.includes(needle)&&strong)score+=5
+   score+=strong*strong*6+topics*topics*5
+   hits.push({p,score,strong,reasons,near:[...new Set(near)],total})
   }
-  hits.sort((a,b)=>b.score-a.score)
-  return hits.slice(0,limit)
+  return hits.sort((a,b)=>b.score-a.score).slice(0,limit)
  }
 }
 if(typeof module!=='undefined')module.exports=engine
+
+// Reject damaged records before they can break the editor or provide a wrong route.
+function validProfile(p){
+ const text=x=>typeof x==='string'&&!!x.trim()
+ const url=x=>text(x)&&/^https:\/\/[^\s"<>]+$/.test(x)
+ if(!p||![p.name,p.field,p.role].every(text)||!url(p.source))return false
+ if(!Array.isArray(p.skills)||!p.skills.length||p.skills.length>6||!p.skills.every(text))return false
+ if(p.type==='Mentor')return url(p.linkedin)&&/^https:\/\/(www\.)?linkedin\.com\/in\//.test(p.linkedin)&&!p.email
+ if(p.type==='Speaker')return p.email==='lets.speak@speakin.co'
+ return p.type==='Academic'&&text(p.email)&&/^[\w.-]+@[\w.-]+\.ac\.in$/i.test(p.email)
+}
+if(typeof module!=='undefined')module.exports.validProfile=validProfile

@@ -5,21 +5,45 @@ const route={Academic:'Work email',Speaker:'Booking desk',Mentor:'LinkedIn'}
 const tags=a=>'<div class="tags">'+a.map(t=>'<span>'+esc(t)+'</span>').join('')+'</div>'
 const role=p=>'<div class="role">'+esc([p.role,p.org,p.department].filter(Boolean).join(' · '))+'</div>'
 let data=[],rank,onlySaved=false,long=false,count=15,selected,token,expires,loading=false
-let saved=new Set(JSON.parse(localStorage.getItem('shortlist')||'[]'))
+function storageWarning(){
+ $('storageWarning').hidden=false
+ $('storageWarning').textContent='Browser storage is unavailable. Changes will last until you close or reload this page.'
+}
+function read(key){
+ try{return localStorage.getItem(key)}catch{storageWarning();return null}
+}
+function write(key,value){
+ try{if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value)}
+ catch{storageWarning()}
+}
+const shortlistKey='speaker-connector:shortlist'
+function readShortlist(){
+ try{
+  const value=JSON.parse(read(shortlistKey)??read('shortlist')??'[]')
+  return new Set(Array.isArray(value)?value.filter(n=>typeof n==='string'):[])
+ }catch{return new Set()}
+}
+let saved=readShortlist(),omitted=0
+const drafts=new Map()
+let queryTimer
 for(let i=0;i<50;i++){
  const y=30+i*4.6
  $('waves').innerHTML+='<path d="M 0 '+y+' C 165 '+(y+90)+' 170 '+(-170+i*9)+' 285 '+(53+i*3.5)+' S 400 '+(350-i*8)+' 525 '+(40+i*2)+'" stroke="'+(i%5===0?'#ffbf88':'#9fbea0')+'" opacity=".62" stroke-width="1.1" fill="none"/>'
 }
-function reset(){count=Number($('limit').value);render()}
+function reset(){clearTimeout(queryTimer);count=Number($('limit').value);render()}
 function render(){
  if(!rank)return
  const q=$('query').value.trim(),field=$('field').value,filter=$('route').value
- const all=rank(q,field,filter,10000).filter(x=>!onlySaved||saved.has(x.p.name))
+ const all=rank(q,field,filter,Infinity).filter(x=>!onlySaved||saved.has(x.p.name))
  const rows=all.slice(0,count)
  $('title').textContent=onlySaved?'Your shortlist':q?'Best matches':'Explore speakers'
- $('num').textContent=saved.size
+ $('num').textContent=data.filter(p=>saved.has(p.name)).length
+ $('saved').setAttribute('aria-pressed',onlySaved)
+ $('browse').setAttribute('aria-pressed',!onlySaved)
  $('saved').classList.toggle('on',onlySaved);$('browse').classList.toggle('on',!onlySaved)
  $('summary').textContent=rows.length?'Showing '+rows.length+' of '+all.length.toLocaleString('en-IN')+(q?' possible matches · Ranked by topic coverage':' profiles'):(onlySaved?'No saved speakers in this view. Bookmark profiles in Discover or clear your filters.':'No matches. Try fewer requirements or a different field.')
+ if(q&&all.length&&!all.some(x=>x.strong===x.total))$('summary').textContent+=' · No complete match'
+ if(omitted)$('summary').textContent+=' · '+omitted+' unavailable records skipped'
  $('more').hidden=rows.length>=all.length
  $('cards').innerHTML=rows.map(({p,reasons,near,strong,total})=>{
   const initials=p.name.replace(/^(Dr|Prof|Ms|Mr)\.? +/i,'').split(/ +/).filter(Boolean)
@@ -33,48 +57,100 @@ function render(){
 $('cards').onclick=e=>{
  const card=e.target.closest('article');if(!card||!e.target.closest('button'))return
  const p=data[card.dataset.id]
- if(e.target.closest('.bookmark')){saved.has(p.name)?saved.delete(p.name):saved.add(p.name);localStorage.setItem('shortlist',JSON.stringify([...saved]));render();return}
+ if(e.target.closest('.bookmark')){saved.has(p.name)?saved.delete(p.name):saved.add(p.name);write(shortlistKey,JSON.stringify([...saved]))
+  const index=Array.from($('cards').children).indexOf(card)
+  render()
+  const buttons=$('cards').querySelectorAll('.bookmark')
+  ;(buttons[Math.min(index,buttons.length-1)]||$('saved')).focus({preventScroll:true})
+  return}
  show(p)
 }
+window.addEventListener('storage',e=>{
+ if(e.key===shortlistKey||e.key===null){saved=readShortlist();render()}
+})
 function show(p){
  selected=p
- $('detail').innerHTML='<div class="meta">'+esc(p.field)+'</div><h2>'+esc(p.name)+'</h2>'+role(p)+tags(p.skills)+
+ $('detail').innerHTML='<div class="meta">'+esc(p.field)+'</div><h2 id="profileName">'+esc(p.name)+'</h2>'+role(p)+tags(p.skills)+
  (p.training?'<p>Doctoral training · '+esc(p.training)+'</p>':'')+(p.experience?'<p>'+esc(p.experience)+'</p>':'')+
  '<div class="actions">'+[link(p.source,'Source profile'),link(p.contactSource,'Email directory'),link(p.evidence,'More evidence'),link(p.linkedin,'LinkedIn')].join(' ')+'</div>'
  $('editor').hidden=false;$('status').textContent=''
  $('notice').textContent=p.type==='Speaker'?'This goes to SpeakIn’s shared booking desk. Ask the team to forward your invitation. Representation and availability are unconfirmed.':p.type==='Mentor'?'LinkedIn only. Copy your message or add a verified email address.':'Published work address. Check the directory before contacting.'
  $('to').value=p.email||''
- let topic=(!long&&$('query').value.trim().length<72&&$('query').value.trim())||p.skills[0]
+ const q=$('query').value.trim()
+ const topic=(!long&&q.length<72&&!norm(p.name).includes(norm(q))&&q)||p.skills[0]
  $('subject').value='Seminar invitation for '+p.name+' — '+topic
  $('body').value=(p.type==='Speaker'?'Hello SpeakIn team,\n\nCould you please forward this invitation to '+p.name+'?\n\n':'')+'Dear '+p.name+',\n\nI’m [your name] from [institute]. We’d like to invite you to speak about '+topic+' on [date and time, IST] at [venue or online].\n\nYour work in '+p.skills[0]+' caught our attention. We’d love to hear a practical example from your experience, followed by a Q&A with our students.\n\nWould you be available for a 45-minute session? Please let us know your preferred format and any speaking fee or travel requirements.\n\nBest regards,\n[your name]\n[institute]'
- syncLogin();$('panel').showModal();$('panel').scrollTop=0
+ const draft=drafts.get(p.name)
+ if(draft)for(const id of ['to','subject','body'])$(id).value=draft[id]
+ $('editor').querySelector('details').open=false
+ syncLogin();statusMessage(deliveries.get(p.name)||'');$('panel').showModal();$('panel').scrollTop=0
+}
+for(const id of ['to','subject','body'])$(id).oninput=()=>{
+ if(!pending.has(selected.name)){
+  deliveries.delete(selected.name);syncLogin();statusMessage('')
+ }
+ drafts.set(selected.name,{to:$('to').value,subject:$('subject').value,body:$('body').value})
 }
 $('close').onclick=()=>$('panel').close()
 $('search').onsubmit=e=>{e.preventDefault();reset()}
-$('query').onkeydown=e=>{if(e.key==='Enter'&&(!long||e.ctrlKey||e.metaKey)){e.preventDefault();reset()}}
-$('query').oninput=()=>{if(!$('query').value)reset()}
+$('query').onkeydown=e=>{if(!e.isComposing&&e.key==='Enter'&&(!long||e.ctrlKey||e.metaKey)){e.preventDefault();reset()}}
+$('query').oninput=()=>{clearTimeout(queryTimer);if(!$('query').value)reset();else if(!long)queryTimer=setTimeout(reset,220)}
 $('toggle').onclick=()=>{
- long=!long;$('query').rows=long?4:1;$('toggle').textContent=long?'Quick search ↙':'Describe your event ↗';$('toggle').setAttribute('aria-pressed',long)
+ long=!long;if(!long)$('query').value=$('query').value.replace(/\s+/g,' ');$('query').rows=long?4:1;$('toggle').textContent=long?'Quick search ↙':'Describe your event ↗';$('toggle').setAttribute('aria-pressed',long)
  $('query').placeholder=long?'We need a professor who applies machine learning to drug discovery for a seminar in Hyderabad…':'Topic, expertise or speaker name';$('query').focus()
 }
 document.querySelectorAll('.quick button').forEach(b=>b.onclick=()=>{$('query').value=b.textContent;reset()})
 for(const id of ['field','route','limit'])$(id).onchange=reset
 for(const id of ['saved','browse'])$(id).onclick=()=>{onlySaved=id==='saved';$('query').value=$('field').value=$('route').value='';reset()}
 $('more').onclick=()=>{count+=Number($('limit').value);render()}
-fetch('speakers.json').then(r=>r.json()).then(list=>{
- const highlights=['G. Narahari Sastry','Prasanna Lohar','Viswanathan Anand','Amit Barnwal','Arani Chatterjee','Sreevatsa D B']
- data=list.sort((a,b)=>(highlights.indexOf(a.name)+1||99)-(highlights.indexOf(b.name)+1||99));rank=engine(data)
- for(let f of [...new Set(data.map(p=>p.field))].sort())$('field').add(new Option(f,f))
- reset()
-}).catch(()=>{$('summary').textContent='Directory unavailable. Reload the page or serve the project over HTTP.'})
+async function loadDirectory(){
+ $('retry').hidden=true
+ $('summary').textContent='Loading directory…'
+ const controller=new AbortController()
+ const timer=setTimeout(()=>controller.abort(),15000)
+ try{
+  const response=await fetch('speakers.json',{signal:controller.signal,cache:'no-cache'})
+  if(!response.ok)throw Error('Directory request failed')
+  const list=await response.json()
+  const names=new Set()
+  const clean=list.filter(p=>{
+   if(!validProfile(p)||names.has(p.name))return false
+   names.add(p.name);return true
+  })
+  if(!clean.length)throw Error('Empty directory')
+  omitted=list.length-clean.length
+  const highlights=['G. Narahari Sastry','Prasanna Lohar','Viswanathan Anand','Amit Barnwal','Arani Chatterjee','Sreevatsa D B']
+  data=clean.sort((a,b)=>(highlights.indexOf(a.name)+1||99)-(highlights.indexOf(b.name)+1||99))
+  rank=engine(data)
+  const fields=[...new Set(data.map(p=>p.field))].sort()
+  $('field').replaceChildren(new Option('All '+fields.length+' fields',''),...fields.map(f=>new Option(f,f)))
+  reset()
+ }catch{
+  $('summary').textContent='Could not load the directory. Check your connection and retry.'
+  $('retry').hidden=false
+ }finally{clearTimeout(timer)}
+}
+$('retry').onclick=loadDirectory
+loadDirectory()
 
 // The public client ID may also be configured for the whole deployment here.
 const CLIENT_ID=''
-$('client').value=CLIENT_ID||localStorage.getItem('oauth-client')||''
+$('client').value=CLIENT_ID||read('speaker-connector:oauth-client')||read('oauth-client')||''
 const statusMessage=s=>$('status').textContent=s
+const deliveries=new Map(),pending=new Set()
+let authVersion=0
+function clientReady(){return /^[\w-]+\.apps\.googleusercontent\.com$/.test($('client').value.trim())}
+$('client').oninput=()=>{authVersion++;token=null;syncLogin()}
+function showDelivery(person,message){
+ deliveries.set(person.name,message)
+ if(person===selected)statusMessage(message)
+}
 function syncLogin(){
  if(Date.now()>=expires)token=null
- $('send').hidden=!token;$('login').hidden=!!token
+ $('send').hidden=!token
+ $('login').hidden=!!token||!clientReady()
+ $('disconnect').hidden=!token&&!$('client').value
+ $('send').disabled=deliveries.has(selected?.name)
 }
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('body').value);statusMessage('Message copied.')}catch{$('body').select();statusMessage('Select Copy to copy the message.')}}
 $('compose').onclick=()=>{
@@ -82,11 +158,11 @@ $('compose').onclick=()=>{
  const params=new URLSearchParams({view:'cm',fs:'1',to:$('to').value,su:$('subject').value,body:$('body').value})
  window.open('https://mail.google.com/mail/?'+params,'_blank','noopener,noreferrer')
 }
-$('disconnect').onclick=()=>{if(token)window.google?.accounts.oauth2.revoke(token,()=>{});token=null;syncLogin();localStorage.removeItem('oauth-client');$('client').value=CLIENT_ID;statusMessage('Disconnected locally.')}
+$('disconnect').onclick=()=>{authVersion++;if(token)window.google?.accounts.oauth2.revoke(token,()=>{});token=null;write('speaker-connector:oauth-client','');$('client').value=CLIENT_ID;syncLogin();statusMessage('Disconnected locally.')}
 $('login').onclick=()=>{
  const id=$('client').value.trim()
  if(!/^[\w-]+\.apps\.googleusercontent\.com$/.test(id)){$('editor').querySelector('details').open=true;statusMessage('Direct send needs a Google web client ID. Open Gmail works without setup.');return}
- localStorage.setItem('oauth-client',id)
+ write('speaker-connector:oauth-client',id)
  if(!window.google?.accounts?.oauth2){
   if(loading)return;loading=true
   const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client'
@@ -94,26 +170,44 @@ $('login').onclick=()=>{
   script.onerror=()=>{loading=false;statusMessage('Google sign-in could not load. Try Open Gmail.')}
   document.head.append(script);return
  }
- google.accounts.oauth2.initTokenClient({client_id:id,scope:'https://www.googleapis.com/auth/gmail.send',include_granted_scopes:false,
- callback:r=>{if(!r.access_token){statusMessage('Connection declined.');return}token=r.access_token;expires=Date.now()+r.expires_in*1000-30000;syncLogin();statusMessage('Connected. Review your invitation before sending.')},
- error_callback:()=>statusMessage('Sign-in did not finish.')}).requestAccessToken({prompt:'select_account'})
+ const version=++authVersion
+ try{google.accounts.oauth2.initTokenClient({client_id:id,scope:'https://www.googleapis.com/auth/gmail.send',include_granted_scopes:false,
+ callback:r=>{if(version!==authVersion)return;if(!r.access_token||!(Number(r.expires_in)>30)){statusMessage('Connection declined.');return}token=r.access_token;expires=Date.now()+r.expires_in*1000-30000;syncLogin();statusMessage('Connected. Review your invitation before sending.')},
+ error_callback:()=>version===authVersion&&statusMessage('Sign-in did not finish.')}).requestAccessToken({prompt:'select_account'})}catch{statusMessage('Google sign-in could not start. Check your client ID or open Gmail.')}
 }
 function base64(s){let bin='';for(const b of new TextEncoder().encode(s))bin+=String.fromCharCode(b);return btoa(bin)}
 $('editor').onsubmit=async e=>{
  e.preventDefault();syncLogin()
- if(!token||$('send').disabled)return
+ if(!token){statusMessage('Open Gmail to review your draft, or reconnect to send directly.');return}
+ if($('send').disabled||e.submitter!==$('send'))return
  const to=$('to').value,subject=$('subject').value,body=$('body').value
- if(!/^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i.test(to)||/[\r\n]/.test(subject)||/\[[^\]]+\]/.test(body+subject)){statusMessage('Fill in the bracketed placeholders and check the recipient.');return}
+ if(!subject.trim()||!body.trim()||!/^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i.test(to)||/[\r\n]/.test(subject)||/\[(your name|institute|date and time, IST|venue or online)\]/i.test(body+subject)){statusMessage('Fill in the bracketed placeholders and check the recipient.');return}
  if(!confirm('Send this invitation for '+selected.name+' to '+to+' now?'))return
- const header=subject.match(/.{1,10}/gu).map(s=>'=?UTF-8?B?'+base64(s)+'?=').join('\r\n ')
+ const header=subject.match(/.{1,10}/gsu).map(s=>'=?UTF-8?B?'+base64(s)+'?=').join('\r\n ')
  const raw=base64(['To: '+to,'Subject: '+header,'MIME-Version: 1.0','Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',base64(body).match(/.{1,76}/g).join('\r\n')].join('\r\n')).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
- $('send').disabled=true
+ const person=selected,accessToken=token
+ pending.add(person.name)
+ showDelivery(person,'Sending to '+to+'…')
+ syncLogin()
+ const controller=new AbortController()
+ const timer=setTimeout(()=>controller.abort(),30000)
  try{
-  const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({raw})})
-  if(r.status===401){token=null;syncLogin()}
-  statusMessage(r.ok?'Gmail accepted the invitation to '+to+'.':'Gmail declined the request ('+r.status+'). Check authorization and API settings.')
- }catch{statusMessage('Could not confirm delivery. Check Sent before retrying.')}
- finally{$('send').disabled=false}
+  const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{
+   method:'POST',headers:{Authorization:'Bearer '+accessToken,'Content-Type':'application/json'},
+   body:JSON.stringify({raw}),signal:controller.signal
+  })
+  if(r.status===401&&accessToken===token)token=null
+  if(r.ok)showDelivery(person,'Gmail accepted the invitation to '+to+'.')
+  else if(r.status>=500)throw Error('Delivery unknown')
+  else{
+   deliveries.delete(person.name)
+   if(person===selected)statusMessage('Gmail declined the request ('+r.status+'). Check authorization and API settings.')
+  }
+ }catch{
+  showDelivery(person,'Could not confirm delivery to '+to+'. Check Sent before editing and retrying.')
+ }finally{
+  clearTimeout(timer);pending.delete(person.name);syncLogin()
+ }
 }
 
 ;(()=>{
@@ -164,7 +258,7 @@ $('editor').onsubmit=async e=>{
  let content=v;
  if(k==='template')content='<span class="sampleView sample'+i+'"><i></i><i></i><i></i><i></i></span>'+v;
  if(k==='accent')content='<span class="swatch" style="background:'+accents[v]+'"></span>';
- if(k==='font')content='<b style="font-family:'+['Georgia','Sans','Georgia','monospace'][i]+'">Aa</b>'+v;
+ if(k==='font')content='<b aria-hidden="true" style="font-family:'+['Georgia','Sans','Georgia','monospace'][i]+'"></b>'+v;
  if(k==='base')content='<span class="chip" style="background:'+bases[v][0]+'"></span>'+v;
  if(k==='scheme')content='<span class="demo '+['day','auto','dark','mixed','colour'][i]+'"></span>'+v;
  if(k==='nav')content='<svg width="28" height="22" fill="none" stroke="currentColor" stroke-width="1.5"><path d="'+layouts[v]+'"/></svg>'+v;
@@ -175,7 +269,7 @@ $('editor').onsubmit=async e=>{
  el('options').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;live[b.dataset.key]=b.dataset.value;paint()});
  function close(){live={...saved};paint();dialog.close();document.body.classList.remove('editing');el('customize').focus({preventScroll:true})}
  el('customize').onclick=()=>{document.body.classList.remove('point');live={...saved};paint();el('prefHint').textContent='Preview changes here. Save them for this browser.';dialog.showModal();document.body.classList.add('editing');el('options').scrollTop=0};
- el('save').onclick=()=>{saved={...live};try{localStorage.setItem(key,JSON.stringify(saved))}catch{el('prefHint').textContent='Settings are available only until this page closes.'}close()};
+ el('save').onclick=()=>{saved={...live};write(key,JSON.stringify(saved));close()};
  el('cancel').onclick=el('closeDrawer').onclick=close;
  el('restore').onclick=()=>{live={...defaults};paint();el('prefHint').textContent='Default settings previewed. Save changes to keep them.';el('options').scrollTop=0};
  dialog.oncancel=e=>{e.preventDefault();close()};
