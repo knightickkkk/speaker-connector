@@ -115,3 +115,71 @@ $('editor').onsubmit=async e=>{
  }catch{statusMessage('Could not confirm delivery. Check Sent before retrying.')}
  finally{$('send').disabled=false}
 }
+
+;(()=>{
+ const root=document.documentElement, el=id=>document.getElementById(id),dialog=el('preferences');
+ const key='speaker-appearance-v1';
+ const accents={Forest:'#103f35',Plum:'#63566f',Sage:'#4e6857',Denim:'#49617a',Clay:'#885943',Wine:'#804e60',Graphite:'#494b52',Ochre:'#786238',Indigo:'#505986'};
+ const bases={Ivory:['#f8f8f3','#ffffff','#dce0da'],Stone:['#f6f5f2','#fffefa','#e0ddd9'],Slate:['#eff3f7','#fcfdff','#d6dee7'],Gray:['#f4f5f6','#ffffff','#dee1e4'],Zinc:['#f4f3f6','#fefeff','#dedde4'],Neutral:['#f5f5f5','#ffffff','#dedede'],Mist:['#f0f5f3','#fbfefc','#d9e3de']};
+ const settings=[
+ ['scheme','Colour scheme',['Light','Auto','Dark','Dark nav','Coloured']],
+ ['accent','Accent colour',Object.keys(accents)],
+ ['font','Font family',['Classic','Sans','Serif','Mono']],
+ ['base','Background',Object.keys(bases)],
+ ['radius','Corners',['Square','Subtle','Soft','Round','Pill']],
+ ['template','Template',['Gallery','Directory','Split','Spotlight']],
+ ['density','Spacing',['Compact','Standard','Roomy']],
+ ['status','Expertise tags',['Tinted','Plain','Outline']],
+ ['nav','Navigation',['Top','Sidebar']],
+ ['fold','Sidebar',['Expanded','Folded','On hover']],
+ ['width','Content width',['Default','Fluid','Boxed']],
+ ['pin','Navigation behaviour',['Scroll','Sticky']],
+ ['style','Navigation style',['Attached','Floating']],
+ ['drawer','Settings panel',['Attached','Floating']],
+ ['pointer','Pointer',['Native','White dot']]
+ ];
+ const defaults=Object.fromEntries(settings.map(([k,l,vs])=>[k,vs[0]]));
+ Object.assign(defaults,{density:'Standard',radius:'Soft'});
+ let saved={...defaults};
+ try{const from=JSON.parse(localStorage.getItem(key));if(from)for(const [k,l,vs] of settings)if(vs.includes(from[k]))saved[k]=from[k]}catch{}
+ let live={...saved};
+ const dark=matchMedia('(prefers-color-scheme: dark)');
+ function paint(){
+  for(const [k,v] of Object.entries(live))root.dataset[k]=v;
+  const night=live.scheme==='Dark'||(live.scheme==='Auto'&&dark.matches);
+  root.dataset.mode=night?'dark':'light';
+  const set=(k,v)=>root.style.setProperty('--'+k,v);
+  const a=accents[live.accent],b=bases[live.base];
+  set('accent',a);set('curve',['0px','5px','11px','16px','24px'][settings[4][2].indexOf(live.radius)]);
+  set('paper',night?'color-mix(in srgb,#1e1e25 90%,'+b[0]+')':b[0]);
+  set('card',night?'#303039':b[1]);set('line',night?'#4a4953':b[2]);
+  el('field-fold').hidden=live.nav!=='Sidebar';
+  el('field-pin').hidden=live.nav==='Sidebar'&&matchMedia('(min-width:1101px)').matches;
+  el('mobileNote').hidden=live.nav!=='Sidebar'||matchMedia('(min-width:1101px)').matches;
+  el('options').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',live[x.dataset.key]===x.dataset.value));
+ }
+ const layouts={Top:'M2 3h24v16H2zM2 8h24',Sidebar:'M2 3h24v16H2zM9 3v16'};
+ el('options').innerHTML=[settings[5],...settings.filter(([key])=>key!=='template')].map(([k,title,choices])=>{
+ const tiles=choices.map((v,i)=>{
+ let content=v;
+ if(k==='template')content='<span class="sampleView sample'+i+'"><i></i><i></i><i></i><i></i></span>'+v;
+ if(k==='accent')content='<span class="swatch" style="background:'+accents[v]+'"></span>';
+ if(k==='font')content='<b style="font-family:'+['Georgia','Sans','Georgia','monospace'][i]+'">Aa</b>'+v;
+ if(k==='base')content='<span class="chip" style="background:'+bases[v][0]+'"></span>'+v;
+ if(k==='scheme')content='<span class="demo '+['day','auto','dark','mixed','colour'][i]+'"></span>'+v;
+ if(k==='nav')content='<svg width="28" height="22" fill="none" stroke="currentColor" stroke-width="1.5"><path d="'+layouts[v]+'"/></svg>'+v;
+ return '<button type="button" title="'+v+'" aria-label="'+v+'" data-key="'+k+'" data-value="'+v+'">'+content+'</button>'
+ }).join('');
+ return (k==='scheme'?'<h3>Appearance</h3>':k==='density'?'<h3>Speaker profiles</h3>':k==='nav'?'<h3>Layout</h3>':'')+'<fieldset id="field-'+k+'"><legend>'+title+'</legend><div class="choices '+(k==='nav'?'navigation':k)+'">'+tiles+'</div>'+(k==='nav'?'<small id="mobileNote">Sidebar appears on screens wider than 1100 px.</small>':'')+'</fieldset>'
+ }).join('');
+ el('options').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;live[b.dataset.key]=b.dataset.value;paint()});
+ function close(){live={...saved};paint();dialog.close();document.body.classList.remove('editing');el('customize').focus({preventScroll:true})}
+ el('customize').onclick=()=>{document.body.classList.remove('point');live={...saved};paint();el('prefHint').textContent='Preview changes here. Save them for this browser.';dialog.showModal();document.body.classList.add('editing');el('options').scrollTop=0};
+ el('save').onclick=()=>{saved={...live};try{localStorage.setItem(key,JSON.stringify(saved))}catch{el('prefHint').textContent='Settings are available only until this page closes.'}close()};
+ el('cancel').onclick=el('closeDrawer').onclick=close;
+ el('restore').onclick=()=>{live={...defaults};paint();el('prefHint').textContent='Default settings previewed. Save changes to keep them.';el('options').scrollTop=0};
+ dialog.oncancel=e=>{e.preventDefault();close()};
+ dialog.onclick=e=>{if(e.target===dialog)close()};
+ dark.addEventListener('change',paint);window.addEventListener('resize',paint);
+ paint()
+})();
