@@ -48,3 +48,5 @@ Each new commit should add a numbered Markdown entry here with Goal, Method, Che
 [008 · Cloud request tests](008-cloud-checks.md)
 
 [009 · Shared accounts and data](009-shared.md)
+
+[010 · Cached storage script](010-cache.md)
