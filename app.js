@@ -1,8 +1,9 @@
 const $=id=>document.getElementById(id)
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const link=(url,label)=>url&&/^https:\/\//.test(url)?'<a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+label+' ↗</a>':''
-const keyOf=p=>p.memberId||p.name
-const route={Member:'Speaker email',Academic:'Work email',Speaker:'Booking desk',Mentor:'LinkedIn'}
+const keyOf=p=>p.id
+// Contact details unlocked by accepted bookings, keyed by celebrity id.
+const contacts=new Map()
 const tags=a=>'<div class="tags">'+a.map(t=>'<span>'+esc(t)+'</span>').join('')+'</div>'
 const role=p=>'<div class="role">'+esc([p.role,p.org,p.department].filter(Boolean).join(' · '))+'</div>'
 let data=[],rank,onlySaved=false,long=false,count=15,selected,token,expires,loading=false
@@ -34,15 +35,15 @@ for(let i=0;i<50;i++){
 function reset(){clearTimeout(queryTimer);count=Number($('limit').value);render()}
 function render(){
  if(!rank)return
- const q=$('query').value.trim(),searching=q||chosen.size,filter=$('route').value
+ const q=$('query').value.trim(),searching=q||chosen.size,filter=$('type').value
  const all=findMatches(q,filter)
  const rows=all.slice(0,count)
- $('title').textContent=onlySaved?'Your shortlist':searching?'Best matches':'Explore speakers'
+ $('title').textContent=onlySaved?'Your shortlist':searching?'Best matches':'Explore celebrities'
  $('num').textContent=data.filter(p=>saved.has(keyOf(p))).length
  $('saved').setAttribute('aria-pressed',onlySaved)
  $('browse').setAttribute('aria-pressed',!onlySaved)
  $('saved').classList.toggle('on',onlySaved);$('browse').classList.toggle('on',!onlySaved)
- $('summary').textContent=rows.length?'Showing '+rows.length+' of '+all.length.toLocaleString('en-IN')+(searching?' possible matches':' profiles'):(onlySaved?'No saved speakers in this view. Bookmark profiles in Discover or clear your filters.':'No matches. Try fewer requirements or a different field.')
+ $('summary').textContent=rows.length?'Showing '+rows.length+' of '+all.length.toLocaleString('en-IN')+(searching?' possible matches':' profiles'):(onlySaved?'Nothing saved in this view. Bookmark profiles in Discover or clear your filters.':data.length?'No matches. Try fewer requirements or a different type.':'No celebrities have published a profile yet.')
  if(searching&&all.length&&!all.some(x=>x.strong===x.total))$('summary').textContent+=' · No complete match'
  if(omitted)$('summary').textContent+=' · '+omitted+' unavailable records skipped'
  $('more').hidden=rows.length>=all.length
@@ -50,9 +51,9 @@ function render(){
   const initials=p.name.replace(/^(Dr|Prof|Ms|Mr)\.? +/i,'').split(/ +/).filter(Boolean)
   const active=saved.has(keyOf(p))
   return `<article data-id="${data.indexOf(p)}"><div class="row"><div class="avatar">${esc(initials[0][0]+(initials.length>1?initials.at(-1)[0]:''))}</div><button class="bookmark ${active?'active':''}" aria-label="Save ${esc(p.name)}" aria-pressed="${active}"><svg width="21" height="23" viewBox="0 0 22 24" fill="${active?'currentColor':'none'}" stroke="currentColor" stroke-width="1.7"><path d="M4 3 Q4 2 6 2H16 Q18 2 18 4V21L11 16 4 21Z"/></svg></button></div>
-  <button class="name">${esc(p.name)}</button>${role(p)}${tags(p.skills.slice(0,3).concat(p.skills.length>3?['+'+(p.skills.length-3)]:[]))}
+  <button class="name">${esc(p.name)}</button>${role(p)}${tags(p.types.concat(p.skills.slice(0,3),p.skills.length>3?['+'+(p.skills.length-3)]:[]))}
   ${searching?'<div class="reason">'+(strong?(strong===total?'Matched':'Partial')+' · '+esc(reasons.join(', ')):'Related topic only · '+esc(near.join(', ')))+'</div>':''}
-  <div class="row bottom"><span>${route[p.type]}</span><button>View & invite →</button></div></article>`
+  <div class="row bottom"><span>${esc(p.city||'')}</span><button>View & book →</button></div></article>`
  }).join('')
 }
 $('cards').onclick=e=>{
@@ -71,22 +72,26 @@ window.addEventListener('storage',e=>{
 })
 function show(p){
  selected=p
- $('detail').innerHTML='<div class="meta">'+esc(p.field)+'</div><h2 id="profileName">'+esc(p.name)+'</h2>'+role(p)+tags(p.skills)+
- (p.training?'<p>Doctoral training · '+esc(p.training)+'</p>':'')+(p.experience?'<p>'+esc(p.experience)+'</p>':'')+
- '<div class="actions">'+[link(p.source,'Source profile'),link(p.contactSource,'Email directory'),link(p.evidence,'More evidence'),link(p.linkedin,'LinkedIn')].join(' ')+'</div>'
- $('editor').hidden=false;$('status').textContent=''
- if(p.type==='Member')$('detail').insertAdjacentHTML('beforeend','<p class="bio">'+esc(p.bio||'')+'</p><p>'+esc([p.city,p.phone].filter(Boolean).join(' · '))+'</p>')
- $('notice').textContent=p.type==='Member'?'Self-reported profile. Contact this speaker directly.':p.type==='Speaker'?'This goes to SpeakIn’s shared booking desk. Ask the team to forward your invitation. Representation and availability are unconfirmed.':p.type==='Mentor'?'LinkedIn only. Copy your message or add a verified email address.':'Published work address. Check the directory before contacting.'
- $('to').value=p.email||''
- const q=$('query').value.trim()
- const topic=(!long&&q.length<72&&!norm(p.name).includes(norm(q))&&q)||p.skills[0]
- $('subject').value='Seminar invitation for '+p.name+' — '+topic
- $('body').value=(p.type==='Speaker'?'Hello SpeakIn team,\n\nCould you please forward this invitation to '+p.name+'?\n\n':'')+'Dear '+p.name+',\n\nI’m [your name] from [institute]. We’d like to invite you to speak about '+topic+' on [date and time, IST] at [venue or online].\n\nYour work in '+p.skills[0]+' caught our attention. We’d love to hear a practical example from your experience, followed by a Q&A with our students.\n\nWould you be available for a 45-minute session? Please let us know your preferred format and any speaking fee or travel requirements.\n\nBest regards,\n[your name]\n[institute]'
- const draft=drafts.get(keyOf(p))
- if(draft)for(const id of ['to','subject','body'])$(id).value=draft[id]
- $('editor').querySelector('details').open=false
- syncLogin();statusMessage(deliveries.get(keyOf(p))||'');$('panel').showModal();$('panel').scrollTop=0
+ const contact=contacts.get(p.id)
+ $('detail').innerHTML='<div class="meta">'+esc(p.types.join(' · '))+'</div><h2 id="profileName">'+esc(p.name)+'</h2>'+role(p)+tags(p.skills)+
+ '<p class="bio">'+esc(p.bio)+'</p>'+(p.experience?'<p class="bio">'+esc(p.experience)+'</p>':'')+(p.city?'<p>'+esc(p.city)+'</p>':'')+
+ '<div class="actions">'+link(p.linkedin,'LinkedIn')+(session?.kind==='celebrity'?'':'<button class="primary" data-book="one_to_one">Book a 1-to-1 session</button><button class="primary" data-book="event">Book an event at a location</button>')+'</div>'+
+ (contact?'<p>'+esc([contact.email,contact.phone].filter(Boolean).join(' · '))+'</p>':'<small>Contact details appear after this celebrity accepts a booking.</small>')
+ $('status').textContent=''
+ // The email editor needs an address, which exists only after an accepted booking.
+ $('editor').hidden=!contact
+ if(contact){
+  $('to').value=contact.email
+  $('subject').value='Your booking with us — '+p.name
+  $('body').value='Dear '+p.name+',\n\nThank you for accepting our booking. I’m writing to confirm the details.\n\nBest regards,\n'+session.email
+  const draft=drafts.get(keyOf(p))
+  if(draft)for(const id of ['to','subject','body'])$(id).value=draft[id]
+  $('editor').querySelector('details').open=false
+  syncLogin();statusMessage(deliveries.get(keyOf(p))||'')
+ }
+ $('panel').showModal();$('panel').scrollTop=0
 }
+$('detail').onclick=e=>{const b=e.target.closest('[data-book]');if(b)book(selected,b.dataset.book)}
 for(const id of ['to','subject','body'])$(id).oninput=()=>{
  if(!pending.has(keyOf(selected))){
   deliveries.delete(keyOf(selected));syncLogin();statusMessage('')
@@ -99,40 +104,26 @@ $('query').onkeydown=e=>{if(!e.isComposing&&e.key==='Enter'&&(!long||e.ctrlKey||
 $('query').oninput=()=>{clearTimeout(queryTimer);if(!$('query').value)reset();else if(!long)queryTimer=setTimeout(reset,220)}
 $('toggle').onclick=()=>{
  long=!long;if(!long)$('query').value=$('query').value.replace(/\s+/g,' ');$('query').rows=long?4:1;$('toggle').textContent=long?'Quick search ↙':'Describe your event ↗';$('toggle').setAttribute('aria-pressed',long)
- $('query').placeholder=long?'We need a professor who applies machine learning to drug discovery for a seminar in Hyderabad…':'Topic, expertise or speaker name';$('query').focus()
+ $('query').placeholder=long?'We need a motivational speaker in Hyderabad for our annual day…':'Name, type, topic or city';$('query').focus()
 }
 document.querySelectorAll('.quick button').forEach(b=>b.onclick=()=>{$('query').value=b.textContent;reset()})
-for(const id of ['match','sort','route','limit'])$(id).onchange=reset
-for(const id of ['saved','browse'])$(id).onclick=()=>{onlySaved=id==='saved';chosen.clear();syncTopics();$('query').value=$('route').value='';$('match').value='rank';$('sort').value='score';reset()}
+for(const id of ['match','sort','type','limit'])$(id).onchange=reset
+for(const id of ['saved','browse'])$(id).onclick=()=>{onlySaved=id==='saved';chosen.clear();syncTopics();$('query').value=$('type').value='';$('match').value='rank';$('sort').value='score';reset()}
 $('more').onclick=()=>{count+=Number($('limit').value);render()}
-let publicPeople=[],members=[]
-function rebuild(){
- data=[...members,...publicPeople];rank=engine(data);reset()
-}
+for(const t of celebrityTypes)$('type').add(new Option(t,t))
 setupTopics()
 async function loadDirectory(){
  $('retry').hidden=true
  $('summary').textContent='Loading directory…'
- const controller=new AbortController()
- const timer=setTimeout(()=>controller.abort(),15000)
  try{
-  const response=await fetch('speakers.json',{signal:controller.signal,cache:'no-cache'})
-  if(!response.ok)throw Error('Directory request failed')
-  const list=await response.json()
-  const names=new Set()
-  const clean=list.filter(p=>{
-   if(!validProfile(p)||names.has(p.name))return false
-   names.add(p.name);return true
-  })
-  if(!clean.length)throw Error('Empty directory')
-  omitted=list.length-clean.length
-  const highlights=['G. Narahari Sastry','Prasanna Lohar','Viswanathan Anand','Amit Barnwal','Arani Chatterjee','Sreevatsa D B']
-  publicPeople=clean.sort((a,b)=>(highlights.indexOf(a.name)+1||99)-(highlights.indexOf(b.name)+1||99))
-  rebuild()
+  const list=await directory()
+  data=list.filter(validProfile)
+  omitted=list.length-data.length
+  rank=engine(data);reset()
  }catch{
   $('summary').textContent='Could not load the directory. Check your connection and retry.'
   $('retry').hidden=false
- }finally{clearTimeout(timer)}
+ }
 }
 $('retry').onclick=loadDirectory
 loadDirectory()
@@ -176,7 +167,7 @@ $('login').onclick=()=>{
  }
  const version=++authVersion
  try{google.accounts.oauth2.initTokenClient({client_id:id,scope:'https://www.googleapis.com/auth/gmail.send',include_granted_scopes:false,
- callback:r=>{if(version!==authVersion)return;if(!r.access_token||!(Number(r.expires_in)>30)){statusMessage('Connection declined.');return}token=r.access_token;expires=Date.now()+r.expires_in*1000-30000;syncLogin();statusMessage('Connected. Review your invitation before sending.')},
+ callback:r=>{if(version!==authVersion)return;if(!r.access_token||!(Number(r.expires_in)>30)){statusMessage('Connection declined.');return}token=r.access_token;expires=Date.now()+r.expires_in*1000-30000;syncLogin();statusMessage('Connected. Review your email before sending.')},
  error_callback:()=>version===authVersion&&statusMessage('Sign-in did not finish.')}).requestAccessToken({prompt:'select_account'})}catch{statusMessage('Google sign-in could not start. Check your client ID or open Gmail.')}
 }
 function base64(s){let bin='';for(const b of new TextEncoder().encode(s))bin+=String.fromCharCode(b);return btoa(bin)}
@@ -185,8 +176,8 @@ $('editor').onsubmit=async e=>{
  if(!token){statusMessage('Open Gmail to review your draft, or reconnect to send directly.');return}
  if($('send').disabled||e.submitter!==$('send'))return
  const to=$('to').value,subject=$('subject').value,body=$('body').value
- if(!subject.trim()||!body.trim()||!/^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i.test(to)||/[\r\n]/.test(subject)||/\[(your name|institute|date and time, IST|venue or online)\]/i.test(body+subject)){statusMessage('Fill in the bracketed placeholders and check the recipient.');return}
- if(!confirm('Send this invitation for '+selected.name+' to '+to+' now?'))return
+ if(!subject.trim()||!body.trim()||!/^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i.test(to)||/[\r\n]/.test(subject)||/\[[^\]]*your [^\]]*\]/i.test(body+subject)){statusMessage('Fill in the bracketed placeholders and check the recipient.');return}
+ if(!confirm('Send this email for '+selected.name+' to '+to+' now?'))return
  const header=subject.match(/.{1,10}/gsu).map(s=>'=?UTF-8?B?'+base64(s)+'?=').join('\r\n ')
  const raw=base64(['To: '+to,'Subject: '+header,'MIME-Version: 1.0','Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',base64(body).match(/.{1,76}/g).join('\r\n')].join('\r\n')).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
  const person=selected,accessToken=token
@@ -201,7 +192,7 @@ $('editor').onsubmit=async e=>{
    body:JSON.stringify({raw}),signal:controller.signal
   })
   if(r.status===401&&accessToken===token)token=null
-  if(r.ok)showDelivery(person,'Gmail accepted the invitation to '+to+'.')
+  if(r.ok)showDelivery(person,'Gmail accepted the email to '+to+'.')
   else if(r.status>=500)throw Error('Delivery unknown')
   else{
    deliveries.delete(keyOf(person))
@@ -268,7 +259,7 @@ $('editor').onsubmit=async e=>{
  if(k==='nav')content='<svg width="28" height="22" fill="none" stroke="currentColor" stroke-width="1.5"><path d="'+layouts[v]+'"/></svg>'+v;
  return '<button type="button" title="'+v+'" aria-label="'+v+'" data-key="'+k+'" data-value="'+v+'">'+content+'</button>'
  }).join('');
- return (k==='scheme'?'<h3>Appearance</h3>':k==='density'?'<h3>Speaker profiles</h3>':k==='nav'?'<h3>Layout</h3>':'')+'<fieldset id="field-'+k+'"><legend>'+title+'</legend><div class="choices '+(k==='nav'?'navigation':k)+'">'+tiles+'</div>'+(k==='nav'?'<small id="mobileNote">Sidebar appears on screens wider than 1100 px.</small>':'')+'</fieldset>'
+ return (k==='scheme'?'<h3>Appearance</h3>':k==='density'?'<h3>Profiles</h3>':k==='nav'?'<h3>Layout</h3>':'')+'<fieldset id="field-'+k+'"><legend>'+title+'</legend><div class="choices '+(k==='nav'?'navigation':k)+'">'+tiles+'</div>'+(k==='nav'?'<small id="mobileNote">Sidebar appears on screens wider than 1100 px.</small>':'')+'</fieldset>'
  }).join('');
  el('options').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;live[b.dataset.key]=b.dataset.value;paint()});
  function close(){live={...saved};paint();dialog.close();document.body.classList.remove('editing');el('customize').focus({preventScroll:true})}

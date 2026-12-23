@@ -50,3 +50,5 @@ Each new commit should add a numbered Markdown entry here with Goal, Method, Che
 [009 · Shared accounts and data](009-shared.md)
 
 [010 · Cached storage script](010-cache.md)
+
+[011 · Celebrity and place booking](011-celebrity-booking.md)

@@ -1,9 +1,11 @@
 'use strict'
-let joining=false,mine=[],others=[]
-const speaker=()=>session?.kind==='speaker'
+let joining=false,profile=null,events=[],requests=[],calls=[],view=0
+const famous=()=>session?.kind==='celebrity'
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date())
-const validDetails=d=>d&&typeof d.name==='string'&&d.name.trim()&&typeof d.email==='string'&&/^[^\s@,?&#]+@[^\s@,?&#]+\.[a-z]+$/i.test(d.email)&&['role','bio','experience','org','city','phone','linkedin','date'].every(k=>d[k]===undefined||typeof d[k]==='string')&&Array.isArray(d.skills)&&d.skills.length<=6&&d.skills.length&&d.skills.every(s=>typeof s==='string'&&s.trim())
+const validEmail=s=>/^[^\s@,?&#]+@[^\s@,?&#]+\.[a-z]+$/i.test(s)
 const feedback=(id,msg)=>$(id).textContent=msg
+const nice=s=>s[0].toUpperCase()+s.slice(1)
+const bookingName={one_to_one:'1-to-1 session',event:'Event at a location'}
 for(const b of document.querySelectorAll('.exit'))b.onclick=()=>b.closest('dialog').close()
 function accountMode(signup){
  joining=signup
@@ -17,16 +19,14 @@ function accountMode(signup){
 $('switchAuth').onclick=()=>accountMode(!joining)
 $('account').onclick=()=>{
  if(session){
-  const last=session
-  if(sharedMode)api('/auth/v1/logout','POST',null,last.token).catch(()=>{})
-  session=null;mine=[];others=[];members=[]
+  api('/auth/v1/logout','POST',null,session.token).catch(()=>{})
+  session=null;profile=null;events=[];requests=[];calls=[];contacts.clear()
   token=null;authVersion++;drafts.clear();deliveries.clear()
   $('detail').replaceChildren();$('editor').reset();$('work').replaceChildren()
   $('account').textContent='Log in / Sign up'
   $('portal').hidden=true;$('portal').replaceChildren()
-  document.body.classList.remove('speaking')
-  $('route').querySelector('[value=Member]').hidden=true
-  $('browse').click();rebuild();return
+  document.body.classList.remove('performing')
+  $('browse').click();return
  }
  accountMode(false);$('entry').showModal()
 }
@@ -38,92 +38,139 @@ $('auth').onsubmit=async e=>{
   const values=Object.fromEntries(new FormData(f))
   await signIn(values.email,values.password,values.kind,joining)
   f.reset();$('entry').close();$('account').textContent='Log out'
-  document.body.classList.toggle('speaking',speaker())
+  document.body.classList.toggle('performing',famous())
   $('portal').hidden=false
-  $('route').querySelector('[value=Member]').hidden=speaker()
   $('browse').click()
   await refreshPortal()
  }catch(error){feedback('authMsg',error.message)}
  finally{$('authGo').disabled=false}
 }
+function bookingCard(b){
+ const contact=famous()?null:contacts.get(b.celebrity_id)
+ const facts=[b.booking_date+' at '+b.start_time.slice(0,5)+' IST',b.duration_minutes+' minutes',
+  b.mode==='online'?'Online':b.mode?'In person':'',[b.venue,b.city].filter(Boolean).join(', '),
+  b.audience?'Audience '+b.audience.toLocaleString('en-IN'):'',b.budget!=null?'Budget ₹'+b.budget.toLocaleString('en-IN'):''].filter(Boolean)
+ const button=(status,label)=>'<button data-status="'+status+'" data-id="'+esc(b.id)+'">'+label+'</button>'
+ const live=b.booking_date>=today()
+ return '<article><div class="meta">'+esc(bookingName[b.booking_type])+' · '+esc(nice(b.status))+'</div><h3>'+esc(famous()?b.place_name:b.celebrity_name)+'</h3><p>'+esc(facts.join(' · '))+'</p>'+
+  (b.topic?'<strong>'+esc(b.topic)+'</strong>':'')+'<p class="bio">'+esc(b.message||b.description)+'</p>'+
+  (famous()&&b.status==='accepted'?'<p>Contact: '+esc(b.place_email)+'</p>':'')+
+  (contact&&b.status==='accepted'?'<p>Contact: '+esc([contact.email,contact.phone].filter(Boolean).join(' · '))+'</p><button data-write="'+esc(b.celebrity_id)+'">Write email →</button>':'')+
+  '<div class="actions">'+(famous()&&b.status==='pending'&&live?button('accepted','Accept')+button('declined','Decline'):'')+
+  (!famous()&&['pending','accepted'].includes(b.status)&&live?button('cancelled','Cancel booking'):'')+'</div></article>'
+}
 async function refreshPortal(){
  const who=session
  if(!who)return
+ const turn=++view,stale=()=>who!==session||turn!==view
  $('portal').innerHTML='<p>Loading your workspace…</p>'
  try{
-  const rows=await records()
-  if(who!==session)return
-  mine=rows.mine;others=rows.others.filter(x=>validDetails(x.details))
-  members=speaker()?[]:others.map(({id,details:d})=>({
-   name:d.name.trim(),email:d.email,phone:d.phone,city:d.city,bio:d.bio,experience:d.experience,
-   role:String(d.role||''),org:String(d.org||''),skills:d.skills,field:'Registered speaker',
-   linkedin:/^https:\/\/([\w-]+\.)?linkedin\.com\/in\//i.test(d.linkedin)?d.linkedin:'',
-   type:'Member',memberId:id
-  }))
-  rebuild()
-  $('portal').innerHTML='<div class="row"><div><div class="meta">'+(speaker()?'SPEAKER':'ORGANIZATION')+' PORTAL</div><h2>'+(speaker()?'Find a speaking opportunity':'Plan your next event')+'</h2></div><div class="actions"><button id="refresh">Refresh</button><button id="create" class="primary">'+(speaker()?(mine.length?'Edit profile':'Create profile'):'Post opportunity')+'</button></div></div><p class="muted">'+esc(storageMode)+'</p><div id="own"></div><div id="board"></div>'
+  const [list,own,shared,unlocked]=await Promise.all([bookings(),famous()?myProfile():myEvents(),famous()?openCalls():[],famous()?[]:bookedContacts()])
+  if(stale())return
+  requests=list
+  if(famous()){profile=own;calls=shared}else{events=own;contacts.clear();for(const c of unlocked)contacts.set(c.id,c)}
+  const heading=famous()?'Booking requests':'My bookings'
+  $('portal').innerHTML='<div class="row"><div><div class="meta">'+(famous()?'CELEBRITY':'PLACE')+' PORTAL</div><h2>'+(famous()?'Your bookings':'Plan your next event')+'</h2></div><div class="actions"><button id="refresh">Refresh</button><button id="create" class="primary">'+(famous()?(profile?'Edit profile':'Create profile'):'Post open call')+'</button></div></div><p class="muted">'+esc(storageMode)+'</p><p id="portalMsg" role="alert"></p><div id="own"></div><h3>'+heading+'</h3><div id="requests" class="cardList">'+
+   (requests.map(bookingCard).join('')||'<p class="muted">'+(famous()?'No requests yet. Publish your profile so places can find you.':'No bookings yet. Open a celebrity below to book.')+'</p>')+'</div><div id="board"></div>'
   $('refresh').onclick=refreshPortal
-  $('create').onclick=()=>edit(speaker()?mine[0]:null)
-  $('own').innerHTML=mine.map(({details:d,shared},i)=>'<div class="row own"><div><strong>'+esc(d.name)+'</strong><div class="muted">'+(shared?(speaker()?'Shared with organizations':d.date<today()?'Expired':'Open to speakers'):'Private draft')+'</div></div><div class="actions"><button data-edit="'+i+'">Edit</button><button data-excel="'+i+'">Excel ↓</button><button data-json="'+i+'">JSON ↓</button><button data-del="'+i+'">Delete</button></div></div>').join('')
-  $('own').onclick=async e=>{
-   const btn=e.target.closest('button')
-   if(!btn)return
-   const [action,index]=Object.entries(btn.dataset)[0],record=mine[index]
-   if(action==='edit')return edit(record)
-   if(action==='del'){
-    if(!confirm('Delete this record and both stored copies?'))return
-    try{await removeRow(record.id);await refreshPortal()}catch(err){alert(err.message)}
-    return
-   }
-   const excel=action==='excel',content=excel?Uint8Array.from(atob(record.excel),x=>x.charCodeAt(0)):JSON.stringify(record.details,null,2)
-   const a=document.createElement('a')
-   a.href=URL.createObjectURL(new Blob([content],{type:excel?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'application/json'}))
-   a.download=(speaker()?'speaker':'event')+'-'+record.id.slice(0,8)+(excel?'.xlsx':'.json')
-   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)
+  $('create').onclick=()=>famous()?editProfile():editEvent()
+  $('requests').onclick=async e=>{
+   const b=e.target.closest('button')
+   if(!b)return
+   if(b.dataset.write){const person=data.find(p=>p.id===b.dataset.write);return person?show(person):feedback('portalMsg','This profile is no longer public. Email the address shown.')}
+   const {status,id}=b.dataset
+   if(status!=='accepted'&&!confirm(nice(status==='declined'?'decline':'cancel')+' this booking?'))return
+   b.disabled=true
+   try{await setStatus(id,status);await refreshPortal()}catch(err){feedback('portalMsg',err.message);b.disabled=false}
   }
-  if(speaker())board()
-  else $('board').innerHTML='<p>'+members.length+' shared speaker profiles available alongside the public directory. Use Registered speakers in the contact filter.</p>'
+  drawOwn()
+  if(famous())board()
  }catch(error){
-  if(session!==who)return
-  members=[];rebuild()
+  if(stale())return
   $('portal').innerHTML='<p role="alert">'+esc(error.message)+'</p><button id="refresh">Retry</button>'
   $('refresh').onclick=refreshPortal
  }
 }
+function download(record,name,excel){
+ const content=excel?workbook(record):JSON.stringify(record,null,2)
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([content],{type:excel?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'application/json'}))
+ a.download=name+(excel?'.xlsx':'.json')
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)
+}
+function drawOwn(){
+ const list=famous()?(profile?[profile]:[]):events
+ $('own').innerHTML=list.map((d,i)=>'<div class="row own"><div><strong>'+esc(d.name)+'</strong><div class="muted">'+(famous()?(d.published?'Public in the directory':'Private draft'):!d.shared?'Private draft':d.event_date<today()?'Expired':'Open to celebrities')+'</div></div><div class="actions"><button data-edit="'+i+'">Edit</button><button data-excel="'+i+'">Excel ↓</button><button data-json="'+i+'">JSON ↓</button><button data-del="'+i+'">Delete</button></div></div>').join('')
+ $('own').onclick=async e=>{
+  const btn=e.target.closest('button')
+  if(!btn)return
+  const [action,index]=Object.entries(btn.dataset)[0],record=list[index]
+  if(action==='edit')return famous()?editProfile():editEvent(record)
+  if(action==='del'){
+   if(!confirm(famous()?'Delete your profile? Its bookings are deleted too.':'Delete this open call?'))return
+   try{await(famous()?removeProfile():removeEvent(record.id));await refreshPortal();if(famous())await loadDirectory()}catch(err){feedback('portalMsg',err.message)}
+   return
+  }
+  download(record,(famous()?'celebrity':'event')+'-'+record.id.slice(0,8),action==='excel')
+ }
+}
 function board(){
- $('board').innerHTML='<h3>Open calls</h3><input id="opQuery" aria-label="Search opportunities" placeholder="Topic, city or organization"><div id="events"></div>'
- const events=others.map(r=>r.details).filter(d=>d.date>=today()).sort((a,b)=>String(a.date).localeCompare(String(b.date)))
- const rankEvents=engine(events)
+ $('board').innerHTML='<h3>Open calls</h3><input id="opQuery" aria-label="Search open calls" placeholder="Type, city or organization"><div id="events" class="cardList"></div>'
+ const upcoming=calls.filter(d=>d.event_date>=today())
  function drawEvents(){
-  const q=$('opQuery').value.trim()
-  const matches=q?rankEvents(q,'','',Infinity).map(x=>x.p).filter(d=>events.includes(d)):[...events]
-  if(q)for(const d of events)if(norm(String(d.city)).includes(norm(q))&&!matches.includes(d))matches.push(d)
+  const q=norm($('opQuery').value).trim()
+  const matches=upcoming.filter(d=>!q||norm([d.name,d.org,d.city,d.bio,...d.types].join(' ')).includes(q))
   $('events').innerHTML=matches.map(d=>{
-   const body='Hello '+d.org+',\n\nI would like to speak at '+d.name+'.\n\n'+(mine[0]?.details.bio||'')+'\n\nRegards,\n'+(mine[0]?.details.name||'')
-   const params=new URLSearchParams({view:'cm',fs:'1',to:d.email,su:'Speaking proposal — '+d.name,body})
-   return '<article><div class="meta">'+esc(d.date)+' · '+esc(d.city)+'</div><h3>'+esc(d.name)+'</h3><strong>'+esc(d.org)+'</strong><p class="bio">'+esc(d.bio)+'</p>'+tags(d.skills)+link('https://mail.google.com/mail/?'+params,'Express interest via Gmail')+'</article>'
-  }).join('')||'<p class="muted">'+(events.length?'No matching opportunities.':'No open calls yet. Organizations can post opportunities from their portal.')+'</p>'
+   const body='Hello '+d.org+',\n\nI would like to take part in '+d.name+'.\n\n'+(profile?.bio||'')+'\n\nRegards,\n'+(profile?.name||'')
+   const params=new URLSearchParams({view:'cm',fs:'1',to:d.email,su:'Interest in '+d.name,body})
+   return '<article><div class="meta">'+esc(d.event_date)+' · '+esc(d.city)+'</div><h3>'+esc(d.name)+'</h3><strong>'+esc(d.org)+'</strong><p class="bio">'+esc(d.bio)+'</p>'+tags(d.types)+link('https://mail.google.com/mail/?'+params,'Express interest via Gmail')+'</article>'
+  }).join('')||'<p class="muted">'+(upcoming.length?'No matching open calls.':'No open calls yet.')+'</p>'
  }
  $('opQuery').oninput=drawEvents;drawEvents()
 }
-function edit(row){
- const isSpeaker=speaker(),d=row?.details||{}
- const field=(key,label,kind='text',required=false)=>'<label>'+label+(required?' *':'')+(kind==='long'?'<textarea rows="4" maxlength="1500"':'<input type="'+kind+'" maxlength="180"')+' name="'+key+'" '+(required?'required':'')+(kind==='long'?'></textarea>':'>')+'</label>'
- $('workTitle').textContent=isSpeaker?'Speaker profile':'Speaking opportunity'
- $('work').innerHTML='<form id="record">'+(isSpeaker?'<label class="drop">Autofill from CV<input type="file" id="cv" accept=".pdf,.docx,.txt"><small>Text PDF (first 10 pages), DOCX or TXT · 5 MB. The original stays in this tab.</small></label><div id="scan" role="status"></div>':'')+
- '<div class="pairFields">'+field('name',isSpeaker?'Full name':'Event title','text',true)+field('org',isSpeaker?'Affiliation':'Institute name','text',!isSpeaker)+
- (isSpeaker?field('role','Role or profession','text',true):field('date','Event date','date',true))+field('city',isSpeaker?'City':'Venue or online','text',!isSpeaker)+
- field('email','Contact email','email',true)+(isSpeaker?field('phone','Phone','tel'):'')+'</div>'+
- (isSpeaker?field('linkedin','LinkedIn profile','url'):'')+field('skills','Topics · 1–6, separated by commas','text',true)+
- field('bio',isSpeaker?'About you':'Audience, format and requirements','long',true)+(isSpeaker?field('experience','Past roles and speaking experience','long'):'')+
- '<label class="share"><input type="checkbox" id="share">'+(isSpeaker?'Share the reviewed profile and contact details with all organization accounts.':'Publish these details and contact email to speaker accounts.')+'</label><small>Accounts are self-registered. Leave unchecked to save privately.</small><p role="status" id="saveMsg"></p><button class="primary" id="commitRecord">Save '+(isSpeaker?'profile':'opportunity')+'</button></form>'
- const form=$('record'),button=$('commitRecord')
- form.elements.email.value=session.email
- for(const [key,value] of Object.entries(d))if(form.elements.namedItem(key))form.elements.namedItem(key).value=Array.isArray(value)?value.join(', '):value
- $('share').checked=!!row?.shared
- if(!isSpeaker)form.elements.date.min=today()
- else $('cv').onchange=async e=>{
-  const input=e.target,file=input.files[0]
+const field=(key,label,kind='text',required=false,extra='')=>'<label>'+label+(required?' *':'')+(kind==='long'?'<textarea rows="4" maxlength="1500" ':'<input type="'+kind+'" maxlength="180" ')+extra+' name="'+key+'" '+(required?'required':'')+(kind==='long'?'></textarea>':'>')+'</label>'
+const typeBoxes=legend=>'<fieldset class="types"><legend>'+legend+'</legend>'+celebrityTypes.map(t=>'<label><input type="checkbox" name="types" value="'+t+'">'+t+'</label>').join('')+'</fieldset>'
+function openForm(title,html,values={}){
+ $('workTitle').textContent=title
+ $('work').innerHTML=html
+ const form=$('record')
+ for(const [key,value] of Object.entries(values)){
+  const input=form.elements.namedItem(key)
+  if(key==='types')for(const box of form.querySelectorAll('[name=types]'))box.checked=value.includes(box.value)
+  else if(input&&input.type!=='checkbox')input.value=Array.isArray(value)?value.join(', '):value
+ }
+ $('workspace').showModal();$('workspace').scrollTop=0
+ return form
+}
+function formValues(form){
+ const values={}
+ for(const [k,v] of new FormData(form))if(k!=='types'&&typeof v==='string')values[k]=v.trim()
+ if(form.querySelector('[name=types]'))values.types=new FormData(form).getAll('types')
+ return values
+}
+// Runs a save once, and reports problems next to the button.
+function onSave(form,action){
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  const button=$('commitRecord')
+  if(button.disabled)return
+  button.disabled=true;feedback('saveMsg','')
+  try{await action(formValues(form))}
+  catch(error){if(form.isConnected)feedback('saveMsg',error.message)}
+  finally{button.disabled=false}
+ }
+}
+const foot=label=>'<p role="status" id="saveMsg"></p><button class="primary" id="commitRecord">'+label+'</button></form>'
+function editProfile(){
+ const d=profile||{email:session.email}
+ const form=openForm('Celebrity profile','<form id="record"><label class="drop">Autofill from CV<input type="file" id="cv" accept=".pdf,.docx,.txt"><small>Text PDF (first 10 pages), DOCX or TXT · 5 MB. The original stays in this tab.</small></label><div id="scan" role="status"></div>'+
+  typeBoxes('Celebrity type * (choose one or more)')+
+  '<div class="pairFields">'+field('name','Full or stage name','text',true)+field('role','Role or profession')+field('org','Affiliation')+field('city','City')+field('email','Contact email','email',true)+field('phone','Phone','tel')+'</div>'+
+  field('linkedin','LinkedIn profile','url')+field('skills','Topics · up to 6, separated by commas')+field('bio','About you','long',true)+field('experience','Past shows, talks and performances','long')+
+  '<label class="share"><input type="checkbox" id="share">Publish my profile. Anyone can see it. Email and phone are shown only to places whose booking I accept.</label>'+foot('Save profile'),d)
+ $('share').checked=!!profile?.published
+ $('cv').onchange=async e=>{
+  const input=e.target,file=input.files[0],button=$('commitRecord')
   if(!file)return
   input.disabled=button.disabled=true;feedback('scan','Reading the CV…')
   try{
@@ -131,27 +178,59 @@ function edit(row){
    if(!form.isConnected)return
    const keys=Object.keys(values).filter(k=>values[k])
    if(!keys.length)throw Error('No readable fields. Use a text-based CV or enter details manually.')
-   if(row&&!confirm('Replace recognized fields in this draft with CV details?')){feedback('scan','Import cancelled.');return}
+   if(profile&&!confirm('Replace recognized fields in this draft with CV details?')){feedback('scan','Import cancelled.');return}
    for(const k of keys)form.elements.namedItem(k).value=values[k].slice(0,form.elements.namedItem(k).maxLength)
    $('share').checked=false
    feedback('scan','Filled '+keys.join(', ')+'. Review every field before saving.')
   }catch(error){if(form.isConnected)feedback('scan',error.message||'CV unreadable. Fill in the fields manually.')}
   finally{input.value='';input.disabled=button.disabled=false}
  }
- form.onsubmit=async e=>{
-  e.preventDefault()
-  if(button.disabled)return
-  const values=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,v.trim()]))
+ onSave(form,async values=>{
+  values.types||=[]
   values.skills=[...new Set(values.skills.split(',').map(v=>v.trim()).filter(Boolean))]
-  if(!validDetails(values)||values.skills.length>6||!values.bio||(isSpeaker?!values.role:!values.org||!values.city))return feedback('saveMsg','Complete all required fields, check the email and provide 1–6 topics.')
-  if(values.linkedin&&!/^https:\/\/([\w-]+\.)?linkedin\.com\/in\//i.test(values.linkedin))return feedback('saveMsg','Use a full https://www.linkedin.com/in/ profile URL.')
-  button.disabled=true
-  try{
-   await saveRow(row?.id||(isSpeaker?session.id:crypto.randomUUID()),values,$('share').checked)
-   $('workspace').close();await refreshPortal()
-  }catch(error){feedback('saveMsg',error.message)}
-  finally{button.disabled=false}
- }
- $('workspace').showModal();$('workspace').scrollTop=0
+  if(!values.types.length)throw Error('Choose at least one celebrity type.')
+  if(!values.name||!values.bio||!validEmail(values.email))throw Error('Add your name, a short introduction and a valid email.')
+  if(values.skills.length>6)throw Error('Use up to 6 topics.')
+  if(values.linkedin&&!/^https:\/\/([\w-]+\.)?linkedin\.com\/in\//i.test(values.linkedin))throw Error('Use a full https://www.linkedin.com/in/ profile URL.')
+  await saveProfile({...values,published:$('share').checked})
+  $('workspace').close();await refreshPortal();await loadDirectory()
+ })
+}
+function editEvent(row){
+ const form=openForm('Open call','<form id="record"><div class="pairFields">'+field('name','Event title','text',true)+field('org','Place name','text',true)+field('event_date','Event date','date',true,'min="'+today()+'"')+field('city','Venue or online','text',true)+field('email','Contact email','email',true)+'</div>'+
+  typeBoxes('Looking for')+field('bio','Audience, format and requirements','long',true)+
+  '<label class="share"><input type="checkbox" id="share">Publish these details and contact email to celebrity accounts.</label>'+foot('Save open call'),row||{email:session.email})
+ $('share').checked=!!row?.shared
+ const id=row?.id||crypto.randomUUID()
+ onSave(form,async values=>{
+  if(!values.name||!values.org||!values.city||!values.bio||!validEmail(values.email))throw Error('Complete all required fields and check the email.')
+  await saveEvent({id,...values,types:values.types||[],shared:$('share').checked})
+  $('workspace').close();await refreshPortal()
+ })
+}
+function book(person,type){
+ if(!session){$('panel').close();accountMode(false);$('entry').showModal();feedback('authMsg','Log in or sign up as a place to book '+person.name+'.');return}
+ if(famous())return
+ $('panel').close()
+ const one=type==='one_to_one'
+ const last=requests.at(-1)
+ const form=openForm(bookingName[type]+' · '+person.name,'<form id="record"><div class="pairFields">'+
+  field('place_name','Your place or organization','text',true)+field('place_email','Your contact email','email',true)+
+  field('booking_date','Date','date',true,'min="'+today()+'"')+field('start_time','Start time (IST)','time',true)+
+  field('duration_minutes','Duration in minutes','number',true,'min="15" max="1440" step="5"')+
+  (one?'<label>Meeting *<select name="mode"><option value="online">Online</option><option value="in_person">In person</option></select></label>'+field('venue','Meeting place (in person only)')+field('topic','Topic or purpose','text',true):
+   field('venue','Venue','text',true)+field('city','City','text',true)+field('audience','Expected audience size','number',true,'min="1" max="1000000"')+field('budget','Budget offered (₹)','number',true,'min="0" max="1000000000"'))+
+  '</div>'+(one?field('message','Message to the celebrity','long',true):field('description','Event description','long',true))+
+  '<small>This sends a request. It is confirmed only if the celebrity accepts. The site does not take payments.</small>'+foot('Send request'),
+  {place_email:session.email,place_name:last?.place_name||'',duration_minutes:one?30:120})
+ if(one)form.elements.mode.onchange=e=>{form.elements.venue.required=e.target.value==='in_person'}
+ onSave(form,async values=>{
+  if(!validEmail(values.place_email))throw Error('Check your contact email.')
+  if(one&&values.mode==='in_person'&&!values.venue)throw Error('Add the meeting place.')
+  for(const k of ['duration_minutes','audience','budget'])if(k in values)values[k]=Number(values[k])
+  await createBooking({celebrity_id:person.id,booking_type:type,...values})
+  $('workspace').close();await refreshPortal()
+  $('portal').scrollIntoView()
+ })
 }
 $('workspace').onclose=()=>$('work').replaceChildren()

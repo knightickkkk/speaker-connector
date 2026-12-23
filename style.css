@@ -190,7 +190,7 @@ button:disabled{cursor:default;opacity:.66}
 #account{background:var(--action);color:white;border:0}
 .filters{max-width:100%;gap:6px}.filters>*{max-width:100%}
 .exit{font-size:26px;width:36px;height:36px}
-#tree,#events,.pairFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#tree,.cardList,.pairFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 #tree{margin:16px 0;max-height:44vh;overflow:auto}
 #tree button,#chips button,#picked button,.drop{border:1px solid var(--line);border-radius:var(--corner);padding:12px;background:var(--paper);font-size:14px;text-align:left}
 #tree button{display:flex;justify-content:space-between;align-items:center;gap:8px}
@@ -203,11 +203,11 @@ button:disabled{cursor:default;opacity:.66}
 #portal{grid-column:1/-1;margin-top:24px;padding:22px;border:1px solid var(--line);border-radius:var(--curve);background:var(--card);overflow-wrap:anywhere}
 #portal .row{flex-wrap:wrap}#portal .own{border-top:1px solid var(--line);padding:10px 0}
 #portal .actions{margin:4px 0}
-.speaking :is(.hero,.results,#saved,#browse){display:none}
-.speaking main.wrap{display:block}
-#events{margin-top:15px}
-#events article{background:var(--paper)}
-#events a{margin-top:auto;font-weight:bold;color:var(--plum)}
+.performing :is(.hero,.results,#saved,#browse){display:none}
+.performing main.wrap{display:block}
+.cardList{margin-top:15px}
+.cardList article{background:var(--paper)}
+.cardList a{margin-top:auto;font-weight:bold;color:var(--plum)}
 .bio{white-space:pre-line}
 .muted,#scan,#authMsg,#saveMsg{font-size:14px;color:var(--soft)}
 .share{display:flex;align-items:start;gap:10px}.share input{width:18px;height:18px;margin:0;flex:none}
@@ -224,7 +224,7 @@ button:disabled{cursor:default;opacity:.66}
  #customize{font-size:12px}
 }
 @media(max-width:600px){
- #events,.pairFields{grid-template-columns:1fr}
+ .cardList,.pairFields{grid-template-columns:1fr}
  #tree button{font-size:13px;padding:9px}
  #picker,#workspace,#entry,#portal{padding:14px}
  .filters select,.box{font-size:13px;padding:8px;max-width:100%}
@@ -233,3 +233,9 @@ button:disabled{cursor:default;opacity:.66}
 @media(min-width:1101px){
  [data-nav=Sidebar] #account{white-space:normal;padding:8px 4px;font-size:12px}
 }
+
+.types{border:1px solid var(--line);border-radius:var(--corner);display:flex;flex-wrap:wrap;gap:4px 16px;padding:8px 12px;margin:10px 0}
+.types legend{font-size:13px;font-weight:bold}.types label{display:flex;align-items:center;gap:6px;margin:4px 0;font-weight:400}
+.types input,#share{width:18px;height:18px;margin:0;flex:none}
+#workspace select[name=mode]{display:block;width:100%;margin-top:4px;padding:10px}
+#detail .actions .primary{padding:11px 16px;background:var(--action);color:white;border:0}

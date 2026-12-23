@@ -42,6 +42,12 @@ const concepts = [
  'marketing|advertising|branding|brand strategy',
  'storytelling|story telling|narrative',
  'sports|sport|athletics|athletes|athlete',
+ 'singer|singers|singing|vocalist|musician',
+ 'dancer|dancers|dancing|choreographer',
+ 'actor|actors|actress|acting',
+ 'comedian|comedians|comedy|stand up',
+ 'motivational speaker|motivational|motivation|inspirational',
+ 'influencer|influencers|content creator',
  'academic|academia|academics|researcher|professor|faculty|professors',
  'industry|corporate|practitioner|executive',
  'bengaluru|bangalore','guwahati|iitg','hyderabad|iith',
@@ -52,7 +58,7 @@ const concepts = [
 ].map(x=>x.split('|'))
 const links=[[0,10],[0,11],[0,12],[1,6],[1,9],[2,3],[6,7],[6,8],[16,17],[18,19],[20,21],[27,28],[29,30],[29,31]]
 const norm=s=>' '+s.toLowerCase().normalize('NFKD').replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim()+' '
-const stop=new Set('a applies applying applied across about also an and any are as at based be both by can conference could deliver discuss do event experience experienced expert experts expertise field find for from give giving guest has have help how i in india indian institute interested into is it keynote like looking me need of on or our person please related research seminar session someone speak speaker speakers speaking student students talk talks that the their to us use uses using want we what who will with work working worked workshop would'.split(' '))
+const stop=new Set('a applies applying applied across about also an and any are as at based be both by can conference could deliver discuss do event experience experienced expert experts expertise field find for from give giving guest has have help how i in india indian institute interested into is it keynote like looking me need of on or our person please related research seminar session someone speak speaking student students talk talks that the their to us use uses using want we what who will with work working worked workshop would'.split(' '))
 // Consume longer phrases first, so "mental health" alone does not imply clinical medicine.
 const phrases=concepts.flatMap((group,id)=>group.map(term=>({term,id,text:norm(term)})))
  .sort((a,b)=>b.text.length-a.text.length)
@@ -72,7 +78,7 @@ function engine(data){
  const docs=data.map(p=>{
   // Names are searchable separately. Do not combine a surname with a job title.
   const name=norm(p.name),skills=p.skills.map(norm)
-  const parts=[...p.skills,p.org,p.role,p.department,p.bio,p.experience].filter(Boolean)
+  const parts=[...p.skills,...(p.types||[]),p.org,p.role,p.city,p.bio,p.experience].filter(Boolean)
   const terms=new Map(),text=parts.map(norm).join('|')
   for(const [index,part] of parts.entries()){
    for(const [id,term] of parse(part).terms){
@@ -83,14 +89,14 @@ function engine(data){
   for(const w of words)df.set(w,1+(df.get(w)||0))
   return {p,name,terms,text,words,skills}
  })
- return (q='',field='',route='',limit=15)=>{
+ return (q='',field='',type='',limit=15)=>{
   const {terms,words}=parse(q),needle=norm(q),hits=[]
   const total=terms.size+words.size
   const searching=!!q.trim()
   if(searching&&!needle.trim())return []
   for(const doc of docs){
    const {p,name}=doc
-   if((field&&p.field!==field)||(route&&route!==p.type))continue
+   if((field&&!p.skills.includes(field))||(type&&!p.types.includes(type)))continue
    if(!searching){hits.push({p,score:0});continue}
    if(name===needle||(needle.trim().length>1&&name.includes(needle))){
     hits.push({p,score:name===needle?1e6:500,strong:1,total:1,reasons:['name'],near:[]})
@@ -102,7 +108,7 @@ function engine(data){
     const found=doc.terms.get(id)
     if(found){
      const exact=doc.text.includes(norm(requested))
-     const context=id>=42&&id<=46
+     const context=id>=48&&id<=52
      if(!context)topics++
      score+=context?5:(found.skill?12:8)+(exact&&requested.length>3?3:0)
      reasons.push(exact&&requested.length>3?requested:found.term)
@@ -130,14 +136,12 @@ function engine(data){
 }
 if(typeof module!=='undefined')module.exports=engine
 
-// Reject damaged records before they can break the editor or provide a wrong route.
+const celebrityTypes=['Speaker','Motivational speaker','Singer','Dancer','Actor','Comedian','Athlete','Influencer']
+// Keep a damaged record from breaking the page.
 function validProfile(p){
  const text=x=>typeof x==='string'&&!!x.trim()
- const url=x=>text(x)&&/^https:\/\/[^\s"<>]+$/.test(x)
- if(!p||![p.name,p.field,p.role].every(text)||!url(p.source))return false
- if(!Array.isArray(p.skills)||!p.skills.length||p.skills.length>6||!p.skills.every(text))return false
- if(p.type==='Mentor')return url(p.linkedin)&&/^https:\/\/(www\.)?linkedin\.com\/in\//.test(p.linkedin)&&!p.email
- if(p.type==='Speaker')return p.email==='lets.speak@speakin.co'
- return p.type==='Academic'&&text(p.email)&&/^[\w.-]+@[\w.-]+\.ac\.in$/i.test(p.email)
+ if(!p||![p.id,p.name,p.bio].every(text))return false
+ if(!Array.isArray(p.types)||!p.types.length||!p.types.every(t=>celebrityTypes.includes(t)))return false
+ return Array.isArray(p.skills)&&p.skills.length<=6&&p.skills.every(text)
 }
-if(typeof module!=='undefined')module.exports.validProfile=validProfile
+if(typeof module!=='undefined')Object.assign(module.exports,{validProfile,celebrityTypes})

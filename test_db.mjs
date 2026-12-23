@@ -5,32 +5,65 @@ import assert from 'node:assert/strict'
 const db=new PGlite()
 await db.exec(`create role authenticated; create role anon;
  create schema auth;create table auth.users(id uuid primary key);
- create function auth.uid() returns uuid language sql as $$select current_setting('test.id')::uuid$$;
- grant usage on schema auth to authenticated;
- insert into auth.users select ('00000000-0000-0000-0000-00000000000'||n)::uuid from generate_series(1,3)n;`)
+ create function auth.uid() returns uuid language sql as $$select nullif(current_setting('test.id',true),'')::uuid$$;
+ grant usage on schema auth to authenticated,anon;
+ insert into auth.users select ('00000000-0000-0000-0000-00000000000'||n)::uuid from generate_series(1,4)n;
+ -- the old tables, so the migration path is exercised
+ create table public.sc_accounts(id uuid primary key);
+ create table public.sc_records(id uuid primary key, owner uuid references public.sc_accounts(id));`)
 await db.exec(readFileSync(new URL('schema.sql',import.meta.url),'utf8'))
 const id=n=>'00000000-0000-0000-0000-00000000000'+n
-const login=n=>db.exec("set role authenticated;set test.id='"+id(n)+"'")
-const count=async n=>{await login(n);return (await db.query('select * from sc_records')).rows.length}
-for(const n of [1,2,3]){
- await login(n)
- await db.query('insert into sc_accounts(kind) values($1)',[n===2?'org':'speaker'])
-}
+const login=n=>db.exec("reset role;set role authenticated;set test.id='"+id(n)+"'")
+const visitor=()=>db.exec("reset role;set test.id='';set role anon")
+const rows=async sql=>(await db.query(sql)).rows
+const denied=sql=>assert.rejects(db.exec(sql),undefined,sql)
+assert.equal((await rows("select to_regclass('public.sc_records') t"))[0].t,null)
+// 1, 4 are celebrities; 2, 3 are places
+for(const n of [1,2,3,4]){await login(n);await db.query('insert into sc_members(kind) values($1)',[n===2||n===3?'place':'celebrity'])}
 await login(1)
-const post="insert into sc_records(id,kind,details,excel)values(auth.uid(),'speaker','{}','test')"
-await db.exec(post)
-assert.equal(await count(1),1)
-assert.equal(await count(2),0)
-await login(1)
-await db.exec(post+" on conflict(id) do update set shared=true")
-assert.equal(await count(2),1)
-assert.equal(await count(3),0)
+await db.exec("insert into sc_contacts(email,phone) values('star@example.org','999')")
+await db.exec("insert into sc_celebrities(name,types,bio) values('Star','{Singer,Dancer}','Sings')")
+await denied("update sc_celebrities set types='{Wizard}'")
+await denied("update sc_celebrities set types='{}'")
+await visitor()
+assert.equal((await rows('select * from sc_celebrities')).length,0)
+await denied('select * from sc_contacts')
+await denied('select * from sc_bookings')
 await login(2)
-await db.exec("delete from sc_records")
-assert.equal(await count(1),1)
-await assert.rejects(db.exec("update sc_accounts set kind='org'"))
-await assert.rejects(db.exec("insert into sc_records(id,kind,details,excel) values(gen_random_uuid(),'org','{}','test')"))
-await db.exec('reset role;set role anon')
-await assert.rejects(db.query('select * from sc_records'))
-console.log('Postgres access checks passed')
+const one=(extra='')=>`insert into sc_bookings(celebrity_id,place_name,place_email,booking_type,booking_date,start_time,duration_minutes,mode,topic,message)
+ values('${id(1)}','Hall','hall@example.org','one_to_one','2099-01-01','10:00${extra}',30,'online','Careers','Hello')`
+await denied(one())                       // not published yet
+await login(1);await db.exec('update sc_celebrities set published=true')
+await visitor();assert.equal((await rows('select * from sc_celebrities')).length,1)
+await login(2)
+await db.exec(one())
+await denied(one())                       // duplicate pending request
+await denied(one(':30').replace('2099','2001'))
+await denied(one(':30').replace("'online'","'in_person'"))  // needs a venue
+await denied(one(':30').replace("'one_to_one'","'event'"))  // needs event details
+await db.exec(`insert into sc_bookings(celebrity_id,place_name,place_email,booking_type,booking_date,start_time,duration_minutes,venue,city,audience,budget,description)
+ values('${id(1)}','Hall','hall@example.org','event','2099-02-02','18:00',120,'Main hall','Chennai',500,0,'Annual day')`)
+assert.equal((await rows('select celebrity_name from sc_bookings'))[0].celebrity_name,'Star')
+assert.equal((await rows('select * from sc_contacts')).length,0)   // pending: hidden
+await denied("update sc_bookings set status='accepted'")            // place cannot accept itself
+await denied("update sc_bookings set message='changed'")
+await denied('delete from sc_bookings')
+await denied(`insert into sc_bookings(status) values('accepted')`)
+await login(3);assert.equal((await rows('select * from sc_bookings')).length,0)
+await login(4)
+assert.equal((await rows('select * from sc_bookings')).length,0)
+await denied(one())                       // celebrities cannot book
+await login(1)
+await db.exec("update sc_bookings set status='accepted' where booking_type='one_to_one'")
+await db.exec("update sc_bookings set status='declined' where booking_type='event'")
+await denied("update sc_bookings set status='accepted' where booking_type='event'")
+await login(2);assert.equal((await rows('select email from sc_contacts'))[0].email,'star@example.org')
+await login(3);assert.equal((await rows('select * from sc_contacts')).length,0)
+await login(2);await db.exec("update sc_bookings set status='cancelled' where booking_type='one_to_one'")
+assert.equal((await rows('select * from sc_contacts')).length,0)   // cancelled: hidden again
+await db.exec("insert into sc_events(name,org,city,email,event_date,bio,shared) values('Fest','Hall','Chennai','hall@example.org','2099-03-03','Come',true)")
+await login(1);assert.equal((await rows('select * from sc_events')).length,1)
+await login(3);assert.equal((await rows('select * from sc_events')).length,0)
+await visitor();await denied('select * from sc_events')
+console.log('Postgres access and booking checks passed')
 await db.close()

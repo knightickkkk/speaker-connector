@@ -106,13 +106,13 @@ function findMatches(q,filter){
  const sets=sources.map(t=>{
   const key=aliases[t]||t
   const ids=new Set(rank(key,'','',Infinity).filter(x=>x.strong&&x.total===x.strong).map(x=>x.p))
-  for(const p of data)if(p.field===t||p.skills.includes(t))ids.add(p)
+  for(const p of data)if(p.skills.includes(t))ids.add(p)
   return ids
  })
  const items=rank(q,'',filter,Infinity)
  if(sources.length&&q&&!strict){
   const seen=new Set(items.map(x=>x.p))
-  for(const p of data)if(!seen.has(p)&&(!filter||filter===p.type))items.push({p,score:0,strong:0,total:1,reasons:[],near:[]})
+  for(const p of data)if(!seen.has(p)&&(!filter||p.types.includes(filter)))items.push({p,score:0,strong:0,total:1,reasons:[],near:[]})
  }
  const hits=[]
  for(const item of items){
@@ -130,7 +130,6 @@ function findMatches(q,filter){
  return hits.sort((a,b)=>{
   if(sort==='name')return a.p.name.localeCompare(b.p.name)
   if(sort==='breadth')return b.p.skills.length-a.p.skills.length||b.score-a.score
-  if(sort==='direct')return Number(['Member','Academic'].includes(b.p.type))-Number(['Member','Academic'].includes(a.p.type))||b.score-a.score
   return b.score-a.score
  })
 }

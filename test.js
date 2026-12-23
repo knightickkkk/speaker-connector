@@ -1,42 +1,25 @@
-const assert=require('node:assert/strict'),people=require('./speakers.json'),rank=require('./search')(people)
-const fields=new Map(),direct=new Set(),names=new Set()
-for(const p of people){
- const key=p.name.toLowerCase().replace(/^(dr|prof)\.? /,'').replace(/[^a-z]/g,'')
- assert(key&&!names.has(key),p.name);names.add(key)
- assert(p.skills.length>=1&&p.skills.length<=6&&p.skills.every(Boolean)&&p.role&&p.field)
- assert(p.source.startsWith('https://'))
- if(p.type==='Academic'){assert(/^[\w.-]+@[\w.-]+\.ac\.in$/.test(p.email)&&!direct.has(p.email));direct.add(p.email)}
- else if(p.type==='Speaker')assert.equal(p.email,'lets.speak@speakin.co')
- else assert(p.linkedin.includes('linkedin.com/in/'))
- fields.set(p.field,1+(fields.get(p.field)||0))
-}
-assert.equal(people.length,1000);assert.equal(fields.size,50)
-assert([...fields.values()].every(n=>n===20))
-for(let q of ['AI + pharma','machine learning and drug discovery','Find a speaker who can talk about artificial intelligence in pharmaceuticals']){
- const best=rank(q).slice(0,3)
- assert(best.every(x=>x.strong>=2))
- assert(best.some(x=>x.p.name==='G. Narahari Sastry'))
-}
-assert.equal(rank('earth metals')[0].p.name,'Amit Barnwal')
-assert.equal(rank('nonexistentzzz').length,0)
-assert.equal(rank('','', 'Mentor',10).length,10)
-assert.equal(rank('','Mathematics & statistics','',20).length,20)
-console.log('Directory and search tests passed')
-const {validProfile}=require('./search')
-for(const p of people){
- assert(validProfile(p),p.name)
- assert.equal(new Set(p.skills.map(s=>s.toLowerCase())).size,p.skills.length)
- assert.equal(rank(p.name,'','',1)[0].p,p)
-}
-assert.equal(direct.size,408)
-assert.equal(new Set(people.map(p=>p.linkedin).filter(Boolean)).size,49)
-assert(!validProfile({...people[0],skills:[]}))
-assert(!validProfile({...people[0],type:'Speaker',email:'wrong@example.org'}))
-assert.equal(rank('!!!').length,0)
-assert.equal(rank('climate finance').filter(x=>x.strong===x.total).length,0)
-assert(rank('AI and pharma Hyderabad').slice(0,3).every(x=>x.reasons.some(r=>/drug|pharma/.test(r))))
-assert.equal(rank('IIT Madras','','',1000).find(x=>x.p.name==='Giridhar Madras')?.strong,1)
-assert.equal(rank('IIT Madras')[0].p.name,'Thillai Rajan')
-const sample=require('./search')([{name:'Example',role:'Consultant',skills:['Mental health']}])
-assert.equal(sample('clinical medicine').length,0)
-console.log('Verified 1,000 exact name searches, contact types and topic boundaries')
+const assert=require('node:assert/strict'),engine=require('./search')
+const {validProfile,celebrityTypes}=engine
+// Fictional records.
+const person=(id,name,types,extra={})=>({id,name,types,skills:[],bio:'Sample profile.',...extra})
+const people=[
+ person('1','Asha Example',['Singer','Dancer'],{city:'Chennai'}),
+ person('2','Ravi Sample',['Motivational speaker'],{city:'Hyderabad',skills:['Leadership']}),
+ person('3','Meera Demo',['Comedian','Actor'],{city:'Mumbai'})
+]
+assert(people.every(validProfile))
+const rank=engine(people),names=(...a)=>rank(...a).map(x=>x.p.name)
+assert.deepEqual(names('singer'),['Asha Example'])
+assert.deepEqual(names('choreographer'),['Asha Example'])
+assert.deepEqual(names('motivational'),['Ravi Sample'])
+assert.deepEqual(names('comedy in Mumbai'),['Meera Demo'])
+assert.equal(names('dancer Chennai')[0],'Asha Example')
+assert.deepEqual(names('','','Actor'),['Meera Demo'])
+assert.equal(names('meera demo')[0],'Meera Demo')
+assert.equal(names('nonexistentzzz').length,0)
+assert.equal(celebrityTypes.length,8)
+for(const bad of [{types:[]},{types:['Wizard']},{name:' '},{skills:null}])assert(!validProfile({...people[0],...bad}))
+// The page, the database and the type list must agree.
+const sql=require('node:fs').readFileSync(__dirname+'/schema.sql','utf8')
+assert(sql.includes(celebrityTypes.map(t=>"'"+t+"'").join(',')))
+console.log('Search and type checks passed')

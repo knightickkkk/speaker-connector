@@ -1,138 +1,160 @@
-"""Run with Playwright and Chromium. All browser traffic is intercepted locally."""
-import base64
-import json
-import os
+"""Browser walk-through with a fake backend: nothing leaves the machine.
+pip install playwright && python -m playwright install chromium. Set CHROMIUM to reuse a browser."""
+import json, os, uuid
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlparse, parse_qsl
 from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path(__file__).resolve().parent
 ORIGIN = "https://directory.test/"
-API = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
-messages, errors, unexpected = [], [], []
-responses = [401, 200]
-failures = [503]
+FILES = ("index.html","style.css","search.js","topics.js","cv.js","store.js","app.js","portals.js","vendor/fflate.js")
+users, errors, unexpected = {}, [], []
+tables = {n: [] for n in ("members","celebrities","contacts","bookings","events")}
+
+def backend(route, url):
+    """Just enough of the REST API. Access rules are tested for real in test_db.mjs."""
+    req, path = route.request, urlparse(url).path
+    body = req.post_data_json if req.post_data else None
+    me = req.headers.get("authorization", "Bearer ")[7:]
+    def reply(data, status=200): route.fulfill(status=status, json=data, headers={"Access-Control-Allow-Origin":"*"})
+    if path == "/auth/v1/signup":
+        users[body["email"]] = {"id": str(uuid.uuid4()), "user_metadata": body["data"]}
+    if path.startswith("/auth/v1/") and body:
+        user = users[body["email"]]
+        return reply({"access_token": user["id"], "user": user})
+    if path.startswith("/auth/"): return reply(None)
+    name = path.split("sc_")[1]
+    rows = tables[name]
+    filters = {k: v.split(".",1)[1] for k,v in parse_qsl(urlparse(url).query) if v.startswith(("eq.","is."))}
+    match = [r for r in rows if all(str(r.get(k)).lower() == v for k,v in filters.items())]
+    if name == "members": match = [r for r in match if r["id"] == me]
+    if name == "bookings": match = [r for r in match if me in (r["place_id"], r["celebrity_id"])]
+    if name == "contacts":
+        match = [r for r in match if r["id"] == me or any(b["celebrity_id"] == r["id"] and b["place_id"] == me and b["status"] == "accepted" for b in tables["bookings"])]
+    if req.method == "GET": return reply(match)
+    if req.method == "PATCH":
+        for r in match: r.update(body)
+    elif req.method == "DELETE":
+        for r in match: rows.remove(r)
+    else:
+        if name == "bookings":
+            body.update(id=str(uuid.uuid4()), place_id=me, status="pending",
+                        celebrity_name=next(c["name"] for c in tables["celebrities"] if c["id"] == body["celebrity_id"]))
+        if name == "events": body["place_id"] = me
+        body.setdefault("id", me)
+        rows[:] = [r for r in rows if r["id"] != body["id"]] + [body]
+    reply(None)
 
 def serve(route):
     url = route.request.url
-    if url == API:
-        assert route.request.headers["authorization"] == "Bearer mock"
-        raw = route.request.post_data_json["raw"]
-        messages.append(base64.urlsafe_b64decode(raw + "==="))
-        return route.fulfill(status=responses.pop(0), json={}, headers={"Access-Control-Allow-Origin":"*"})
-    if url == ORIGIN + "speakers.json" and failures:
-        return route.fulfill(status=failures.pop(), body="temporarily unavailable")
+    if url.startswith("https://fltevkopvuvumlxuqwud.supabase.co/"): return backend(route, url)
     if url.startswith(ORIGIN):
         path = urlparse(url).path.lstrip("/") or "index.html"
-        if path in ("index.html","topics.js","cv.js","vendor/fflate.js","store.js","portals.js","app.js","style.css","search.js","speakers.json"):
-            return route.fulfill(path=ROOT / path)
+        if path in FILES: return route.fulfill(path=ROOT / path)
     unexpected.append(url)
     route.abort()
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM") or None)
-    page = browser.new_page()
-    page.set_default_timeout(4000)
+    page = browser.new_page(viewport={"width":1280,"height":900})
+    page.set_default_timeout(5000)
     page.route("**/*", serve)
     page.on("pageerror", lambda err: errors.append(str(err)))
-    page.add_init_script("""try{localStorage.setItem('shortlist','{broken')}catch{}
-        window.open = url => { document.title = url }
-        window.google = {accounts:{oauth2:{initTokenClient:({callback})=>({
-         requestAccessToken:()=>callback({access_token:'mock',expires_in:3600})
-        })}}}""")
+    page.on("dialog", lambda d: d.accept())
+    shots = os.environ.get("SHOTS")
+    def shot(name):
+        if shots: page.screenshot(path=f"{shots}/{name}.png")
+    def account(role, new=True):
+        page.click("#account")
+        if new:
+            page.click("#switchAuth")
+            page.select_option("[name=kind]", role)
+        page.fill("#auth [name=email]", role + "@example.org")
+        page.fill("#auth [name=password]", "synthetic testing only")
+        page.click("#authGo")
+        page.wait_for_selector("#create")
+    def fill(values):
+        for k,v in values.items(): page.fill(f"#record [name={k}]", v)
+
     page.goto(ORIGIN)
-    page.click("#retry")
-    expect(page.locator("article")).to_have_count(15)
-    def check_dot(selector, host="body"):
-        item = page.locator(selector).first
-        item.hover()
-        expect(item).to_have_css("cursor", "none")
-        expect(page.locator(host + " > #mouseDot")).to_be_visible()
-        assert page.locator("#mouseDot").count() == 1
-    check_dot("h1")
-    check_dot(".name")
-    check_dot("#customize")
-    page.click("#customize")
-    check_dot("#save","#preferences")
-    page.click('[data-key="pointer"][data-value="Native"]')
-    expect(page.locator("#mouseDot")).to_be_hidden()
-    page.click("#save")
-    page.reload()
-    page.locator("h1").hover()
-    expect(page.locator("html")).to_have_attribute("data-pointer","Native")
-    expect(page.locator("#customize")).to_have_css("cursor","pointer")
-    page.click("#customize")
-    page.click('[data-key="pointer"][data-value="White dot"]')
-    check_dot("#save","#preferences")
-    page.click("#save")
-    page.reload()
-    check_dot("article")
-    page.locator("#query").hover()
-    expect(page.locator("#mouseDot")).to_be_hidden()
-    expect(page.locator("#query")).to_have_css("cursor","text")
-    page.select_option("#limit","20")
-    page.click("#more")
-    expect(page.locator("article")).to_have_count(40)
-    page.fill("#query","AI + pharma")
-    page.press("#query","Enter")
-    name = page.locator(".name").first
-    expect(name).to_have_text("G. Narahari Sastry")
-    page.locator(".bookmark").first.click()
-    page.reload()
-    page.click("#saved")
+    expect(page.locator("#summary")).to_contain_text("No celebrities have published")
+
+    account("celebrity")
+    page.click("#create")
+    page.set_input_files("#cv", {"name":"cv.txt","mimeType":"text/plain","buffer":b"Asha Example\nasha@example.org\nCity: Chennai\nAbout me\nPlayback singer."})
+    expect(page.locator("#record [name=name]")).to_have_value("Asha Example")
+    page.click("#commitRecord")
+    expect(page.locator("#saveMsg")).to_contain_text("at least one")
+    for t in ("Singer","Dancer"): page.check(f"input[value={t}]")
+    page.check("#share")
+    shot("1-profile-form")
+    page.click("#commitRecord")
+    page.wait_for_selector("text=Public in the directory")
+    page.click("#account")
+
     expect(page.locator("article")).to_have_count(1)
-    name.click()
-    check_dot("#profileName","#panel")
-    page.locator("#body").hover()
-    expect(page.locator("#mouseDot")).to_be_hidden()
-    assert not page.is_visible("#login")
-    page.click("#compose")
-    draft = parse_qs(urlparse(page.title()).query)
-    assert draft["to"] == ["gnsastry@bt.iith.ac.in"]
-    assert draft["body"] == [page.input_value("#body")]
-    page.click("details summary")
-    page.fill("#client","test.apps.googleusercontent.com")
-    page.click("#login")
-    page.click("#send")
-    expect(page.locator("#status")).to_contain_text("placeholders")
-    page.fill("#body","Seminar invitation — नमस्ते")
+    page.click(".name")
+    expect(page.locator("#detail")).not_to_contain_text("asha@example.org")
+    expect(page.locator("#editor")).to_be_hidden()
+    page.click("[data-book=one_to_one]")
+    expect(page.locator("#authMsg")).to_contain_text("Log in or sign up")
+    page.click("#entry .exit")
+
+    account("place")
+    shot("2-place-directory")
+    page.click(".name")
+    shot("3-profile-panel")
+    page.click("[data-book=one_to_one]")
+    fill(dict(place_name="Sample Hall", booking_date="2099-01-05", start_time="10:00", topic="Voice coaching", message="Could we meet?"))
+    page.select_option("[name=mode]", "in_person")
+    page.click("#commitRecord")   # blocked: in person needs a meeting place
+    expect(page.locator("#workspace")).to_be_visible()
+    page.select_option("[name=mode]", "online")
+    shot("4-one-to-one-form")
+    page.click("#commitRecord")
+    expect(page.locator("#requests")).to_contain_text("Pending")
+    page.click(".name")
+    page.click("[data-book=event]")
+    fill(dict(booking_date="2099-02-10", start_time="18:00", venue="Main auditorium", city="Chennai", audience="500", budget="0", description="Annual day evening"))
+    shot("5-event-form")
+    page.click("#commitRecord")
+    expect(page.locator("#requests article")).to_have_count(2)
+    expect(page.locator("#requests")).not_to_contain_text("asha@example.org")
+    page.click("#create")
+    fill(dict(name="Spring fest", org="Sample Hall", event_date="2099-03-01", city="Chennai", bio="Open stage"))
+    page.check("#share")
+    page.click("#commitRecord")
+    page.wait_for_selector("text=Open to celebrities")
+    page.click("#account")
+
+    account("celebrity", False)
+    expect(page.locator("#requests article")).to_have_count(2)
+    expect(page.locator("#events")).to_contain_text("Spring fest")
+    shot("6-celebrity-inbox")
+    page.locator("#requests article", has_text="1-to-1").locator("[data-status=accepted]").click()
+    page.locator("#requests article", has_text="Event at").locator("[data-status=declined]").click()
+    expect(page.locator("#requests")).to_contain_text("Declined")
+    page.click("#account")
+
+    account("place", False)
+    expect(page.locator("#requests")).to_contain_text("asha@example.org")
+    shot("7-place-accepted")
+    page.click("[data-write]")
+    expect(page.locator("#to")).to_have_value("asha@example.org")
     page.click("#close")
-    name.click()
-    expect(page.locator("#body")).to_have_value("Seminar invitation — नमस्ते")
-    page.on("dialog", lambda d:d.accept())
-    page.click("#send")
-    expect(page.locator("#status")).to_contain_text("401")
-    page.click("#login")
-    page.click("#send")
-    expect(page.locator("#status")).to_contain_text("Gmail accepted")
-    expect(page.locator("#send")).to_be_disabled()
-    assert len(messages) == 2 and b'To: gnsastry@bt.iith.ac.in' in messages[-1]
-    assert "नमस्ते" in base64.b64decode(messages[-1].split(b"\r\n\r\n")[1]).decode()
-    page.click("#close")
-    page.click("#browse")
-    page.select_option("#route","Mentor")
-    name.click()
-    expect(page.locator("#to")).to_have_value("")
-    expect(page.locator("#status")).to_have_text("")
-    page.click("#close")
-    page.select_option("#route","Speaker")
-    name.click()
-    expect(page.locator("#to")).to_have_value("lets.speak@speakin.co")
-    page.click("#close")
-    for width in [375,1350]:
+    page.locator("[data-status=cancelled]").first.click()
+    expect(page.locator("#requests")).to_contain_text("Cancelled")
+    page.click("#account")
+
+    for width in (375, 1280):
         page.set_viewport_size({"width":width,"height":800})
-        for layout in ["Directory","Split","Spotlight","Gallery"]:
+        for layout in ("Directory","Split","Spotlight","Gallery"):
             page.click("#customize")
             page.click(f'[data-key="template"][data-value="{layout}"]')
             page.click("#save")
-            expect(page.locator("html")).to_have_attribute("data-template",layout)
-            assert page.evaluate("document.body.scrollWidth") <= width
-    page.add_init_script("""Object.defineProperty(window,'localStorage',{get(){throw Error('blocked')}})""")
-    page.reload()
-    expect(page.locator("article")).to_have_count(15)
-    page.locator(".bookmark").first.click()
-    page.click("#saved")
-    expect(page.locator("article")).to_have_count(1)
+            assert page.evaluate("document.body.scrollWidth") <= width, (layout, width)
+    page.set_viewport_size({"width":375,"height":800})
+    shot("8-mobile")
     browser.close()
     assert not errors and not unexpected, (errors, unexpected)
-    print("UI, storage, recovery and mock Gmail tests passed")
+    print("Signup, publish, both booking types, accept/decline, contact reveal and layout checks passed")
