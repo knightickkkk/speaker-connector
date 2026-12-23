@@ -2,7 +2,7 @@
 
 [Explore the directory](https://knightickkkk.github.io/speaker-connector/) · [Report a problem](https://github.com/knightickkkk/speaker-connector/issues/new)
 
-[Change history](docs/changes/README.md) · [Build 011](docs/changes/011-celebrity-booking.md)
+[Change history](docs/changes/README.md) · [Build 012](docs/changes/012-admin-samples-ui.md)
 
 Places find celebrities and request either a 1-to-1 session or an event at a location.
 
@@ -14,7 +14,7 @@ Profiles are self-reported and accounts are not verified.
 
 ## Setup
 
-Run schema.sql once in the Supabase SQL editor. It deletes the tables of the earlier Speaker Connector and keeps login accounts. Enable email signups, set the Auth site URL to the Pages address above and configure [outgoing mail](https://supabase.com/docs/guides/auth/auth-smtp). Set cloudURL and publicKey in store.js to the project URL and publishable key only. Keep service credentials out of the repository.
+Run schema.sql, then the two files in migrations/, once in the Supabase SQL editor. It deletes the tables of the earlier Speaker Connector and keeps login accounts. Enable email signups, set the Auth site URL to the Pages address above and configure [outgoing mail](https://supabase.com/docs/guides/auth/auth-smtp). Set cloudURL and publicKey in store.js to the project URL and publishable key only. Keep service credentials out of the repository.
 
 ## Gmail
 

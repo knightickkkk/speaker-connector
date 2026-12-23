@@ -1,6 +1,7 @@
 'use strict'
-let joining=false,profile=null,events=[],requests=[],calls=[],view=0
+let joining=false,adminQuery='',profile=null,events=[],requests=[],calls=[],everyone=[],pendingBook=null,turnNo=0
 const famous=()=>session?.kind==='celebrity'
+const admin=()=>session?.kind==='admin'
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date())
 const validEmail=s=>/^[^\s@,?&#]+@[^\s@,?&#]+\.[a-z]+$/i.test(s)
 const feedback=(id,msg)=>$(id).textContent=msg
@@ -17,19 +18,27 @@ function accountMode(signup){
  feedback('authMsg','')
 }
 $('switchAuth').onclick=()=>accountMode(!joining)
+function signedOut(){
+ keep(null);adminQuery='';profile=null;events=[];requests=[];calls=[];everyone=[];contacts.clear()
+ token=null;authVersion++;drafts.clear();deliveries.clear()
+ $('detail').replaceChildren();$('editor').reset();$('work').replaceChildren()
+ $('account').textContent='Log in / Sign up'
+ $('mine').hidden=true;$('portal').replaceChildren()
+ $('browse').click()
+}
 $('account').onclick=()=>{
  if(session){
   api('/auth/v1/logout','POST',null,session.token).catch(()=>{})
-  session=null;profile=null;events=[];requests=[];calls=[];contacts.clear()
-  token=null;authVersion++;drafts.clear();deliveries.clear()
-  $('detail').replaceChildren();$('editor').reset();$('work').replaceChildren()
-  $('account').textContent='Log in / Sign up'
-  $('portal').hidden=true;$('portal').replaceChildren()
-  document.body.classList.remove('performing')
-  $('browse').click();return
+  return signedOut()
  }
- accountMode(false);$('entry').showModal()
+ pendingBook=null;accountMode(false);$('entry').showModal()
 }
+function signedIn(){
+ $('account').textContent='Log out'
+ $('mine').hidden=false
+ $('mine').textContent=admin()?'Admin':famous()?'My profile':'My bookings'
+}
+$('mine').onclick=()=>{setView('portal');refreshPortal()}
 $('auth').onsubmit=async e=>{
  e.preventDefault()
  const f=e.currentTarget
@@ -37,43 +46,47 @@ $('auth').onsubmit=async e=>{
  try{
   const values=Object.fromEntries(new FormData(f))
   await signIn(values.email,values.password,values.kind,joining)
-  f.reset();$('entry').close();$('account').textContent='Log out'
-  document.body.classList.toggle('performing',famous())
-  $('portal').hidden=false
-  $('browse').click()
-  await refreshPortal()
+  f.reset();$('entry').close();signedIn()
+  const wanted=pendingBook;pendingBook=null
+  if(wanted&&session.kind==='place')book(wanted.person,wanted.type)
+  else $('mine').click()
  }catch(error){feedback('authMsg',error.message)}
  finally{$('authGo').disabled=false}
 }
 function bookingCard(b){
- const contact=famous()?null:contacts.get(b.celebrity_id)
+ const contact=famous()||admin()?null:contacts.get(b.celebrity_id)
+ const unowned=admin()&&everyone.some(p=>p.id===b.celebrity_id&&!p.owner)
  const facts=[b.booking_date+' at '+b.start_time.slice(0,5)+' IST',b.duration_minutes+' minutes',
   b.mode==='online'?'Online':b.mode?'In person':'',[b.venue,b.city].filter(Boolean).join(', '),
   b.audience?'Audience '+b.audience.toLocaleString('en-IN'):'',b.budget!=null?'Budget ₹'+b.budget.toLocaleString('en-IN'):''].filter(Boolean)
  const button=(status,label)=>'<button data-status="'+status+'" data-id="'+esc(b.id)+'">'+label+'</button>'
  const live=b.booking_date>=today()
- return '<article><div class="meta">'+esc(bookingName[b.booking_type])+' · '+esc(nice(b.status))+'</div><h3>'+esc(famous()?b.place_name:b.celebrity_name)+'</h3><p>'+esc(facts.join(' · '))+'</p>'+
+ return '<article><div class="meta">'+esc(bookingName[b.booking_type])+' · '+esc(nice(b.status))+'</div><h3>'+esc(famous()?b.place_name:admin()?b.place_name+' → '+b.celebrity_name:b.celebrity_name)+'</h3><p>'+esc(facts.join(' · '))+'</p>'+
   (b.topic?'<strong>'+esc(b.topic)+'</strong>':'')+'<p class="bio">'+esc(b.message||b.description)+'</p>'+
-  (famous()&&b.status==='accepted'?'<p>Contact: '+esc(b.place_email)+'</p>':'')+
+  ((famous()||unowned)&&b.status==='accepted'?'<p>Contact: '+esc(b.place_email)+'</p>':'')+
   (contact&&b.status==='accepted'?'<p>Contact: '+esc([contact.email,contact.phone].filter(Boolean).join(' · '))+'</p><button data-write="'+esc(b.celebrity_id)+'">Write email →</button>':'')+
-  '<div class="actions">'+(famous()&&b.status==='pending'&&live?button('accepted','Accept')+button('declined','Decline'):'')+
-  (!famous()&&['pending','accepted'].includes(b.status)&&live?button('cancelled','Cancel booking'):'')+'</div></article>'
+  '<div class="actions">'+((famous()||unowned)&&b.status==='pending'&&live?button('accepted','Accept')+button('declined','Decline'):'')+
+  (session.kind==='place'&&['pending','accepted'].includes(b.status)&&live?button('cancelled','Cancel booking'):'')+'</div></article>'
 }
 async function refreshPortal(){
  const who=session
  if(!who)return
- const turn=++view,stale=()=>who!==session||turn!==view
+ const turn=++turnNo,stale=()=>who!==session||turn!==turnNo
  $('portal').innerHTML='<p>Loading your workspace…</p>'
  try{
-  const [list,own,shared,unlocked]=await Promise.all([bookings(),famous()?myProfile():myEvents(),famous()?openCalls():[],famous()?[]:bookedContacts()])
+  const place=who.kind==='place'
+  const [list,own,shared,unlocked]=await Promise.all([bookings(),famous()?myProfile():place?myEvents():allProfiles(),famous()?openCalls():[],place?bookedContacts():[]])
   if(stale())return
   requests=list
-  if(famous()){profile=own;calls=shared}else{events=own;contacts.clear();for(const c of unlocked)contacts.set(c.id,c)}
-  const heading=famous()?'Booking requests':'My bookings'
-  $('portal').innerHTML='<div class="row"><div><div class="meta">'+(famous()?'CELEBRITY':'PLACE')+' PORTAL</div><h2>'+(famous()?'Your bookings':'Plan your next event')+'</h2></div><div class="actions"><button id="refresh">Refresh</button><button id="create" class="primary">'+(famous()?(profile?'Edit profile':'Create profile'):'Post open call')+'</button></div></div><p class="muted">'+esc(storageMode)+'</p><p id="portalMsg" role="alert"></p><div id="own"></div><h3>'+heading+'</h3><div id="requests" class="cardList">'+
-   (requests.map(bookingCard).join('')||'<p class="muted">'+(famous()?'No requests yet. Publish your profile so places can find you.':'No bookings yet. Open a celebrity below to book.')+'</p>')+'</div><div id="board"></div>'
+  if(famous()){profile=own;calls=shared}
+  else if(place){events=own;contacts.clear();for(const c of unlocked)contacts.set(c.id,c)}
+  else everyone=own
+  const [label,title,action]=admin()?['ADMIN','Manage celebrities','Add celebrity']:famous()?['CELEBRITY','Your profile and bookings',profile?'Edit profile':'Create profile']:['PLACE','Plan your next event','Post open call']
+  const empty=famous()?'No requests yet. Publish your profile so places can find you.':admin()?'No booking requests yet.':'No bookings yet. Open a celebrity in Discover to book.'
+  $('portal').innerHTML='<div class="row"><div><div class="meta">'+label+'</div><h2>'+title+'</h2></div><div class="actions"><button id="refresh">Refresh</button><button id="create" class="primary">'+action+'</button></div></div><p id="portalMsg" role="alert"></p><div id="own"></div><h3>'+(place?'My bookings':'Booking requests')+'</h3><div id="requests" class="cardList">'+
+   (requests.map(bookingCard).join('')||'<p class="muted">'+empty+'</p>')+'</div><div id="board"></div>'
   $('refresh').onclick=refreshPortal
-  $('create').onclick=()=>famous()?editProfile():editEvent()
+  $('create').onclick=()=>admin()?editProfile(null):famous()?editProfile(profile):editEvent()
   $('requests').onclick=async e=>{
    const b=e.target.closest('button')
    if(!b)return
@@ -83,12 +96,34 @@ async function refreshPortal(){
    b.disabled=true
    try{await setStatus(id,status);await refreshPortal()}catch(err){feedback('portalMsg',err.message);b.disabled=false}
   }
-  drawOwn()
+  if(admin())manage();else drawOwn()
   if(famous())board()
  }catch(error){
+  if(!session){signedOut();accountMode(false);$('entry').showModal();return feedback('authMsg',error.message)}
   if(stale())return
   $('portal').innerHTML='<p role="alert">'+esc(error.message)+'</p><button id="refresh">Retry</button>'
   $('refresh').onclick=refreshPortal
+ }
+}
+function manage(){
+ $('own').innerHTML='<input id="adminFind" aria-label="Find a celebrity" placeholder="Find by name or city"><p class="muted" id="adminCount"></p><div id="adminList"></div>'
+ const draw=()=>{
+  const q=$('adminFind').value.trim().toLowerCase()
+  const found=everyone.filter(p=>(p.name+' '+p.city).toLowerCase().includes(q))
+  $('adminCount').textContent=found.length.toLocaleString('en-IN')+' records'+(found.length>20?' · showing 20, search to narrow':'')
+  $('adminList').innerHTML=found.slice(0,20).map(p=>'<div class="row own"><div><strong>'+esc(p.name)+'</strong><div class="muted">'+esc([p.types.join(', '),p.city,p.is_demo?'Sample':'',p.published?'Public':'Hidden'].filter(Boolean).join(' · '))+'</div></div><div class="actions"><button data-edit="'+p.id+'">Edit</button><button data-del="'+p.id+'">Delete</button></div></div>').join('')
+ }
+ $('adminFind').value=adminQuery
+ $('adminFind').oninput=()=>{adminQuery=$('adminFind').value;draw()}
+ draw()
+ $('own').onclick=async e=>{
+  const b=e.target.closest('button')
+  if(!b)return
+  const person=everyone.find(p=>p.id===(b.dataset.edit||b.dataset.del))
+  try{
+   if(b.dataset.edit){const c=await contactOf(person.id);editProfile({...person,email:c?.email||'',phone:c?.phone||''})}
+   else if(confirm('Delete '+person.name+' and their bookings?')){await adminRemove(person.id);await refreshPortal();await loadDirectory()}
+  }catch(err){feedback('portalMsg',err.message)}
  }
 }
 function download(record,name,excel){
@@ -105,7 +140,7 @@ function drawOwn(){
   const btn=e.target.closest('button')
   if(!btn)return
   const [action,index]=Object.entries(btn.dataset)[0],record=list[index]
-  if(action==='edit')return famous()?editProfile():editEvent(record)
+  if(action==='edit')return famous()?editProfile(record):editEvent(record)
   if(action==='del'){
    if(!confirm(famous()?'Delete your profile? Its bookings are deleted too.':'Delete this open call?'))return
    try{await(famous()?removeProfile():removeEvent(record.id));await refreshPortal();if(famous())await loadDirectory()}catch(err){feedback('portalMsg',err.message)}
@@ -161,14 +196,14 @@ function onSave(form,action){
  }
 }
 const foot=label=>'<p role="status" id="saveMsg"></p><button class="primary" id="commitRecord">'+label+'</button></form>'
-function editProfile(){
- const d=profile||{email:session.email}
- const form=openForm('Celebrity profile','<form id="record"><label class="drop">Autofill from CV<input type="file" id="cv" accept=".pdf,.docx,.txt"><small>Text PDF (first 10 pages), DOCX or TXT · 5 MB. The original stays in this tab.</small></label><div id="scan" role="status"></div>'+
+function editProfile(existing){
+ const boss=admin(),d=existing||(boss?{}:{email:session.email})
+ const form=openForm(boss?(existing?'Edit celebrity':'Add celebrity'):'Celebrity profile','<form id="record"><label class="drop">Autofill from CV<input type="file" id="cv" accept=".pdf,.docx,.txt"><small>Text PDF (first 10 pages), DOCX or TXT · 5 MB. The original stays in this tab.</small></label><div id="scan" role="status"></div>'+
   typeBoxes('Celebrity type * (choose one or more)')+
-  '<div class="pairFields">'+field('name','Full or stage name','text',true)+field('role','Role or profession')+field('org','Affiliation')+field('city','City')+field('email','Contact email','email',true)+field('phone','Phone','tel')+'</div>'+
+  '<div class="pairFields">'+field('name','Full or stage name','text',true)+field('role','Role or profession')+field('org','Affiliation')+field('city','City')+field('email','Contact email','email',!boss)+field('phone','Phone','tel')+'</div>'+
   field('linkedin','LinkedIn profile','url')+field('skills','Topics · up to 6, separated by commas')+field('bio','About you','long',true)+field('experience','Past shows, talks and performances','long')+
-  '<label class="share"><input type="checkbox" id="share">Publish my profile. Anyone can see it. Email and phone are shown only to places whose booking I accept.</label>'+foot('Save profile'),d)
- $('share').checked=!!profile?.published
+  '<label class="share"><input type="checkbox" id="share">Publish this profile. Anyone can see it. Email and phone are shown only to places with an accepted booking.</label>'+foot('Save profile'),d)
+ $('share').checked=existing?!!existing.published:boss
  $('cv').onchange=async e=>{
   const input=e.target,file=input.files[0],button=$('commitRecord')
   if(!file)return
@@ -178,7 +213,7 @@ function editProfile(){
    if(!form.isConnected)return
    const keys=Object.keys(values).filter(k=>values[k])
    if(!keys.length)throw Error('No readable fields. Use a text-based CV or enter details manually.')
-   if(profile&&!confirm('Replace recognized fields in this draft with CV details?')){feedback('scan','Import cancelled.');return}
+   if(existing&&!confirm('Replace recognized fields in this draft with CV details?')){feedback('scan','Import cancelled.');return}
    for(const k of keys)form.elements.namedItem(k).value=values[k].slice(0,form.elements.namedItem(k).maxLength)
    $('share').checked=false
    feedback('scan','Filled '+keys.join(', ')+'. Review every field before saving.')
@@ -189,10 +224,12 @@ function editProfile(){
   values.types||=[]
   values.skills=[...new Set(values.skills.split(',').map(v=>v.trim()).filter(Boolean))]
   if(!values.types.length)throw Error('Choose at least one celebrity type.')
-  if(!values.name||!values.bio||!validEmail(values.email))throw Error('Add your name, a short introduction and a valid email.')
+  if(!values.name||!values.bio||(values.email?!validEmail(values.email):!boss))throw Error('Add a name, a short introduction and a valid email.')
   if(values.skills.length>6)throw Error('Use up to 6 topics.')
   if(values.linkedin&&!/^https:\/\/([\w-]+\.)?linkedin\.com\/in\//i.test(values.linkedin))throw Error('Use a full https://www.linkedin.com/in/ profile URL.')
-  await saveProfile({...values,published:$('share').checked})
+  values.city=cityName(values.city)
+  const record={...values,published:$('share').checked}
+  await(boss?adminSave(record,existing):saveProfile(record))
   $('workspace').close();await refreshPortal();await loadDirectory()
  })
 }
@@ -209,8 +246,8 @@ function editEvent(row){
  })
 }
 function book(person,type){
- if(!session){$('panel').close();accountMode(false);$('entry').showModal();feedback('authMsg','Log in or sign up as a place to book '+person.name+'.');return}
- if(famous())return
+ if(!session){$('panel').close();pendingBook={person,type};accountMode(false);$('entry').showModal();feedback('authMsg','Log in or sign up as a place to book '+person.name+'.');return}
+ if(session.kind!=='place')return
  $('panel').close()
  const one=type==='one_to_one'
  const last=requests.at(-1)
@@ -229,8 +266,9 @@ function book(person,type){
   if(one&&values.mode==='in_person'&&!values.venue)throw Error('Add the meeting place.')
   for(const k of ['duration_minutes','audience','budget'])if(k in values)values[k]=Number(values[k])
   await createBooking({celebrity_id:person.id,booking_type:type,...values})
-  $('workspace').close();await refreshPortal()
-  $('portal').scrollIntoView()
+  $('workspace').close();$('mine').click()
  })
 }
 $('workspace').onclose=()=>$('work').replaceChildren()
+// Stay logged in across reloads.
+if(restoreSession()){signedIn();if(session.kind==='place')refreshPortal()}

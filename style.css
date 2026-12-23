@@ -239,3 +239,29 @@ button:disabled{cursor:default;opacity:.66}
 .types input,#share{width:18px;height:18px;margin:0;flex:none}
 #workspace select[name=mode]{display:block;width:100%;margin-top:4px;padding:10px}
 #detail .actions .primary{padding:11px 16px;background:var(--action);color:white;border:0}
+
+/* 012 refresh */
+body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+body[data-view=portal] :is(.hero,.results){display:none}
+[data-template=Split] body[data-view=portal] main,body[data-view=portal] main.wrap{display:block}
+.hero{padding:40px 48px;background:radial-gradient(120% 140% at 0% 0%,color-mix(in srgb,var(--accent) 82%,white),var(--accent) 60%)}
+h1{margin:8px 0 6px}
+.lede{margin:0 0 18px;font-size:17px;opacity:.85}
+[data-template=Directory] .hero{background:var(--card)}
+.results h2{font-size:28px}
+#typeChips{display:flex;gap:8px;overflow-x:auto;padding:4px 0 14px;scrollbar-width:thin}
+#typeChips button{flex:none;padding:8px 15px;border-radius:30px;border:1px solid var(--line);background:var(--card);font-size:14px;font-weight:500}
+#typeChips button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:white}
+#type{display:none}
+article{box-shadow:0 1px 2px #1b2b2610;transition:transform .15s,box-shadow .15s,border-color .15s}
+article:hover{transform:translateY(-3px);box-shadow:0 12px 28px #1b2b261c}
+.avatar{width:54px;height:54px;font:600 19px/1 system-ui,sans-serif;color:white!important;background:linear-gradient(135deg,hsl(var(--hue,12) 62% 52%),hsl(calc(var(--hue,12) + 35) 58% 40%))!important}
+article[data-type="1"]{--hue:32}article[data-type="2"]{--hue:265}article[data-type="3"]{--hue:322}article[data-type="4"]{--hue:212}article[data-type="5"]{--hue:45}article[data-type="6"]{--hue:145}article[data-type="7"]{--hue:185}
+.name{font:600 20px/1.25 system-ui,sans-serif!important;letter-spacing:-.01em!important}
+.corner{display:flex;align-items:center;gap:8px}
+.sample{display:inline-block;font-size:11px;font-weight:600;padding:3px 8px;border-radius:20px;border:1px dashed var(--line);color:var(--soft)}
+#more{padding:12px 26px;font-weight:600}
+#portal h2{margin-bottom:6px}
+#adminFind{margin:6px 0}
+@media(prefers-reduced-motion:reduce){article{transition:none}article:hover{transform:none}}
+@media(max-width:600px){.hero{padding:22px 16px}.lede{font-size:14px}}

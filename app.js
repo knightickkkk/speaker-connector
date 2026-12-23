@@ -6,7 +6,7 @@ const keyOf=p=>p.id
 const contacts=new Map()
 const tags=a=>'<div class="tags">'+a.map(t=>'<span>'+esc(t)+'</span>').join('')+'</div>'
 const role=p=>'<div class="role">'+esc([p.role,p.org,p.department].filter(Boolean).join(' · '))+'</div>'
-let data=[],rank,onlySaved=false,long=false,count=15,selected,token,expires,loading=false
+let data=[],rank,onlySaved=false,view='browse',long=false,count=15,selected,token,expires,loading=false
 function storageWarning(){
  $('storageWarning').hidden=false
  $('storageWarning').textContent='Browser storage is unavailable. Changes will last until you close or reload this page.'
@@ -40,20 +40,19 @@ function render(){
  const rows=all.slice(0,count)
  $('title').textContent=onlySaved?'Your shortlist':searching?'Best matches':'Explore celebrities'
  $('num').textContent=data.filter(p=>saved.has(keyOf(p))).length
- $('saved').setAttribute('aria-pressed',onlySaved)
- $('browse').setAttribute('aria-pressed',!onlySaved)
- $('saved').classList.toggle('on',onlySaved);$('browse').classList.toggle('on',!onlySaved)
+ paintNav()
+ for(const b of $('typeChips').children)b.setAttribute('aria-pressed',b.dataset.type===filter)
  $('summary').textContent=rows.length?'Showing '+rows.length+' of '+all.length.toLocaleString('en-IN')+(searching?' possible matches':' profiles'):(onlySaved?'Nothing saved in this view. Bookmark profiles in Discover or clear your filters.':data.length?'No matches. Try fewer requirements or a different type.':'No celebrities have published a profile yet.')
  if(searching&&all.length&&!all.some(x=>x.strong===x.total))$('summary').textContent+=' · No complete match'
  if(omitted)$('summary').textContent+=' · '+omitted+' unavailable records skipped'
  $('more').hidden=rows.length>=all.length
  $('cards').innerHTML=rows.map(({p,reasons,near,strong,total})=>{
-  const initials=p.name.replace(/^(Dr|Prof|Ms|Mr)\.? +/i,'').split(/ +/).filter(Boolean)
-  const active=saved.has(keyOf(p))
-  return `<article data-id="${data.indexOf(p)}"><div class="row"><div class="avatar">${esc(initials[0][0]+(initials.length>1?initials.at(-1)[0]:''))}</div><button class="bookmark ${active?'active':''}" aria-label="Save ${esc(p.name)}" aria-pressed="${active}"><svg width="21" height="23" viewBox="0 0 22 24" fill="${active?'currentColor':'none'}" stroke="currentColor" stroke-width="1.7"><path d="M4 3 Q4 2 6 2H16 Q18 2 18 4V21L11 16 4 21Z"/></svg></button></div>
-  <button class="name">${esc(p.name)}</button>${role(p)}${tags(p.types.concat(p.skills.slice(0,3),p.skills.length>3?['+'+(p.skills.length-3)]:[]))}
+  const words=p.name.replace(/^(Dr|Prof|Ms|Mr)\.? +/i,'').split(/ +/).filter(Boolean)
+  const active=saved.has(keyOf(p)),from=$('near').value,km=from?distance(from,p.city):Infinity
+  return `<article data-id="${data.indexOf(p)}" data-type="${celebrityTypes.indexOf(p.types[0])}"><div class="row"><div class="avatar">${esc(words[0][0]+(words.length>1?words.at(-1)[0]:''))}</div><div class="corner">${p.is_demo?'<span class="sample">Sample</span>':''}<button class="bookmark ${active?'active':''}" aria-label="Save ${esc(p.name)}" aria-pressed="${active}"><svg width="21" height="23" viewBox="0 0 22 24" fill="${active?'currentColor':'none'}" stroke="currentColor" stroke-width="1.7"><path d="M4 3 Q4 2 6 2H16 Q18 2 18 4V21L11 16 4 21Z"/></svg></button></div></div>
+  <button class="name">${esc(p.name)}</button>${role(p)}${tags(p.types)}
   ${searching?'<div class="reason">'+(strong?(strong===total?'Matched':'Partial')+' · '+esc(reasons.join(', ')):'Related topic only · '+esc(near.join(', ')))+'</div>':''}
-  <div class="row bottom"><span>${esc(p.city||'')}</span><button>View & book →</button></div></article>`
+  <div class="row bottom"><span>${p.city?'📍 '+esc(p.city):''}${km<Infinity?' · '+(km?km.toLocaleString('en-IN')+' km':'here'):''}</span><button>View & book →</button></div></article>`
  }).join('')
 }
 $('cards').onclick=e=>{
@@ -75,8 +74,9 @@ function show(p){
  const contact=contacts.get(p.id)
  $('detail').innerHTML='<div class="meta">'+esc(p.types.join(' · '))+'</div><h2 id="profileName">'+esc(p.name)+'</h2>'+role(p)+tags(p.skills)+
  '<p class="bio">'+esc(p.bio)+'</p>'+(p.experience?'<p class="bio">'+esc(p.experience)+'</p>':'')+(p.city?'<p>'+esc(p.city)+'</p>':'')+
- '<div class="actions">'+link(p.linkedin,'LinkedIn')+(session?.kind==='celebrity'?'':'<button class="primary" data-book="one_to_one">Book a 1-to-1 session</button><button class="primary" data-book="event">Book an event at a location</button>')+'</div>'+
- (contact?'<p>'+esc([contact.email,contact.phone].filter(Boolean).join(' · '))+'</p>':'<small>Contact details appear after this celebrity accepts a booking.</small>')
+ '<div class="actions">'+link(p.linkedin,'LinkedIn')+(session&&session.kind!=='place'?'':'<button class="primary" data-book="one_to_one">Book a 1-to-1 session</button><button class="primary" data-book="event">Book an event at a location</button>')+'</div>'+
+ (p.is_demo?'<p class="sample">Sample profile, not a real person. Requests go to the site admin.</p>':'')+
+ (contact?'<p>'+esc([contact.email,contact.phone].filter(Boolean).join(' · '))+'</p>':'<small>Contact details, where on file, appear after a booking is accepted.</small>')
  $('status').textContent=''
  // The email editor needs an address, which exists only after an accepted booking.
  $('editor').hidden=!contact
@@ -107,10 +107,26 @@ $('toggle').onclick=()=>{
  $('query').placeholder=long?'We need a motivational speaker in Hyderabad for our annual day…':'Name, type, topic or city';$('query').focus()
 }
 document.querySelectorAll('.quick button').forEach(b=>b.onclick=()=>{$('query').value=b.textContent;reset()})
-for(const id of ['match','sort','type','limit'])$(id).onchange=reset
-for(const id of ['saved','browse'])$(id).onclick=()=>{onlySaved=id==='saved';chosen.clear();syncTopics();$('query').value=$('type').value='';$('match').value='rank';$('sort').value='score';reset()}
+for(const id of ['match','sort','type','near','limit'])$(id).onchange=reset
+function paintNav(){
+ const current=view==='portal'?'mine':onlySaved?'saved':'browse'
+ for(const id of ['browse','saved','mine']){$(id).classList.toggle('on',id===current);$(id).setAttribute('aria-pressed',id===current)}
+}
+function setView(next){
+ view=next;document.body.dataset.view=next
+ $('portal').hidden=next!=='portal'
+ paintNav();window.scrollTo(0,0)
+}
+for(const id of ['saved','browse'])$(id).onclick=()=>{onlySaved=id==='saved';setView('browse');chosen.clear();syncTopics();$('query').value=$('type').value=$('near').value='';$('match').value='rank';$('sort').value='score';reset()}
 $('more').onclick=()=>{count+=Number($('limit').value);render()}
 for(const t of celebrityTypes)$('type').add(new Option(t,t))
+$('typeChips').innerHTML=['',...celebrityTypes].map(t=>'<button type="button" data-type="'+t+'">'+(t||'All')+'</button>').join('')
+$('typeChips').onclick=e=>{const b=e.target.closest('button');if(b){$('type').value=b.dataset.type;reset()}}
+function listCities(){
+ const current=$('near').value,found=[...new Set(data.map(p=>cityName(p.city)).filter(c=>cities[c]))].sort()
+ $('near').replaceChildren(new Option('Any location',''),...found.map(c=>new Option('Nearest to '+c,c)))
+ $('near').value=found.includes(current)?current:''
+}
 setupTopics()
 async function loadDirectory(){
  $('retry').hidden=true
@@ -119,7 +135,7 @@ async function loadDirectory(){
   const list=await directory()
   data=list.filter(validProfile)
   omitted=list.length-data.length
-  rank=engine(data);reset()
+  rank=engine(data);listCities();reset()
  }catch{
   $('summary').textContent='Could not load the directory. Check your connection and retry.'
   $('retry').hidden=false
@@ -228,7 +244,7 @@ $('editor').onsubmit=async e=>{
  ['pointer','Pointer',['White dot','Native']]
  ];
  const defaults=Object.fromEntries(settings.map(([k,l,vs])=>[k,vs[0]]));
- Object.assign(defaults,{density:'Standard',radius:'Soft'});
+ Object.assign(defaults,{density:'Standard',radius:'Soft',pointer:'Native'});
  let saved={...defaults};
  try{const from=JSON.parse(localStorage.getItem(key));if(from)for(const [k,l,vs] of settings)if(vs.includes(from[k]))saved[k]=from[k]}catch{}
  let live={...saved};

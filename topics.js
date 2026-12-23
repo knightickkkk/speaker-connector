@@ -127,7 +127,10 @@ function findMatches(q,filter){
   hits.push({...item,strong:(item.strong||0)+matched.length,total:(item.total||0)+sources.length,
    reasons:[...(item.reasons||[]),...matched],near:item.near||[],score:item.score+25*matched.length+(complete?10000000:0)})
  }
+ const near=$('near').value
  return hits.sort((a,b)=>{
+  if(near){const x=distance(near,a.p.city),y=distance(near,b.p.city);if(x!==y)return x<y?-1:1}
+  if(sort==='location')return (cityName(a.p.city)||'~').localeCompare(cityName(b.p.city)||'~')||a.p.name.localeCompare(b.p.name)
   if(sort==='name')return a.p.name.localeCompare(b.p.name)
   if(sort==='breadth')return b.p.skills.length-a.p.skills.length||b.score-a.score
   return b.score-a.score

@@ -21,7 +21,7 @@ def backend(route, url):
         users[body["email"]] = {"id": str(uuid.uuid4()), "user_metadata": body["data"]}
     if path.startswith("/auth/v1/") and body:
         user = users[body["email"]]
-        return reply({"access_token": user["id"], "user": user})
+        return reply({"access_token": user["id"], "refresh_token": "r", "expires_in": 3600, "user": user})
     if path.startswith("/auth/"): return reply(None)
     name = path.split("sc_")[1]
     rows = tables[name]
@@ -31,7 +31,10 @@ def backend(route, url):
     if name == "bookings": match = [r for r in match if me in (r["place_id"], r["celebrity_id"])]
     if name == "contacts":
         match = [r for r in match if r["id"] == me or any(b["celebrity_id"] == r["id"] and b["place_id"] == me and b["status"] == "accepted" for b in tables["bookings"])]
-    if req.method == "GET": return reply(match)
+    if req.method == "GET":
+        query = dict(parse_qsl(urlparse(url).query))
+        start = int(query.get("offset", 0))
+        return reply(match[start:start + int(query.get("limit", 1000))])
     if req.method == "PATCH":
         for r in match: r.update(body)
     elif req.method == "DELETE":
@@ -41,6 +44,10 @@ def backend(route, url):
             body.update(id=str(uuid.uuid4()), place_id=me, status="pending",
                         celebrity_name=next(c["name"] for c in tables["celebrities"] if c["id"] == body["celebrity_id"]))
         if name == "events": body["place_id"] = me
+        if name in ("celebrities","contacts"):
+            body.setdefault("owner", me)
+            old = next((r for r in rows if r["id"] == body.get("id")), {})
+            body = {**old, **body}
         body.setdefault("id", me)
         rows[:] = [r for r in rows if r["id"] != body["id"]] + [body]
     reply(None)
@@ -90,6 +97,10 @@ with sync_playwright() as pw:
     shot("1-profile-form")
     page.click("#commitRecord")
     page.wait_for_selector("text=Public in the directory")
+    page.reload()                       # still logged in afterwards
+    expect(page.locator("#account")).to_have_text("Log out")
+    page.click("#mine")
+    page.wait_for_selector("text=Public in the directory")
     page.click("#account")
 
     expect(page.locator("article")).to_have_count(1)
@@ -101,6 +112,7 @@ with sync_playwright() as pw:
     page.click("#entry .exit")
 
     account("place")
+    page.click("#browse")
     shot("2-place-directory")
     page.click(".name")
     shot("3-profile-panel")
@@ -113,6 +125,7 @@ with sync_playwright() as pw:
     shot("4-one-to-one-form")
     page.click("#commitRecord")
     expect(page.locator("#requests")).to_contain_text("Pending")
+    page.click("#browse")
     page.click(".name")
     page.click("[data-book=event]")
     fill(dict(booking_date="2099-02-10", start_time="18:00", venue="Main auditorium", city="Chennai", audience="500", budget="0", description="Annual day evening"))
@@ -144,6 +157,40 @@ with sync_playwright() as pw:
     page.click("#close")
     page.locator("[data-status=cancelled]").first.click()
     expect(page.locator("#requests")).to_contain_text("Cancelled")
+    page.click("#account")
+
+    # Admin, with enough profiles to need a second page from the API.
+    towns = ("Mumbai","Chennai","Delhi")
+    tables["celebrities"] += [dict(id=f"s{i}", owner=None, is_demo=True, published=True, name=f"Sample {i:04}", types=["Comedian"],
+        skills=[], role="", org="", city=towns[i % 3], bio="Sample.", experience="", linkedin="") for i in range(1005)]
+    users["admin@example.org"] = {"id":"adm", "user_metadata":{}}
+    tables["members"].append({"id":"adm", "kind":"admin"})
+    page.reload()
+    expect(page.locator("#summary")).to_contain_text("of 1,006")
+    page.select_option("#near", "Chennai")
+    expect(page.locator("article").first).to_contain_text("Chennai · here")
+    page.select_option("#near", "")
+    page.select_option("#sort", "location")
+    expect(page.locator("article").first).to_contain_text("Chennai")
+    page.click("#typeChips >> text=Singer")
+    expect(page.locator("article")).to_have_count(1)
+    page.click("#typeChips >> text=All")
+    shot("9-directory")
+    account("admin", False)
+    expect(page.locator("#adminCount")).to_contain_text("1,006")
+    page.click("#create")
+    page.check("input[value=Actor]")
+    fill(dict(name="Added By Admin", city="bangalore", bio="Direct entry."))
+    page.click("#commitRecord")
+    expect(page.locator("#adminCount")).to_contain_text("1,007")
+    page.fill("#adminFind", "Added By")
+    expect(page.locator("#adminList .own")).to_have_count(1)
+    expect(page.locator("#adminList")).to_contain_text("Bengaluru")
+    page.click("#adminList [data-edit]")
+    page.fill("#record [name=city]", "Pune")
+    page.click("#commitRecord")
+    expect(page.locator("#adminList")).to_contain_text("Pune")
+    shot("10-admin")
     page.click("#account")
 
     for width in (375, 1280):

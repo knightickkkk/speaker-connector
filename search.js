@@ -136,6 +136,19 @@ function engine(data){
 }
 if(typeof module!=='undefined')module.exports=engine
 
+// Approximate city centres, for sorting by distance.
+const cities={Mumbai:[19.08,72.88],Delhi:[28.61,77.21],Bengaluru:[12.97,77.59],Hyderabad:[17.39,78.49],Chennai:[13.08,80.27],Kolkata:[22.57,88.36],Pune:[18.52,73.86],Ahmedabad:[23.02,72.57],Jaipur:[26.91,75.79],Lucknow:[26.85,80.95],Kochi:[9.93,76.27],Chandigarh:[30.73,76.78],Indore:[22.72,75.86],Bhopal:[23.26,77.41],Patna:[25.59,85.14],Guwahati:[26.14,91.74],Visakhapatnam:[17.69,83.22],Coimbatore:[11.02,76.96],Nagpur:[21.15,79.09],Surat:[21.17,72.83]}
+const cityAliases={bangalore:'Bengaluru','new delhi':'Delhi',bombay:'Mumbai',madras:'Chennai',calcutta:'Kolkata',cochin:'Kochi',vizag:'Visakhapatnam'}
+function cityName(s=''){
+ const key=s.trim().toLowerCase()
+ return cityAliases[key]||Object.keys(cities).find(c=>c.toLowerCase()===key)||s.trim()
+}
+function distance(from,to){
+ const a=cities[cityName(from)],b=cities[cityName(to)]
+ if(!a||!b)return Infinity
+ const rad=x=>x*Math.PI/180,h=Math.sin(rad(b[0]-a[0])/2)**2+Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(rad(b[1]-a[1])/2)**2
+ return Math.round(12742*Math.asin(Math.sqrt(h)))
+}
 const celebrityTypes=['Speaker','Motivational speaker','Singer','Dancer','Actor','Comedian','Athlete','Influencer']
 // Keep a damaged record from breaking the page.
 function validProfile(p){
@@ -144,4 +157,4 @@ function validProfile(p){
  if(!Array.isArray(p.types)||!p.types.length||!p.types.every(t=>celebrityTypes.includes(t)))return false
  return Array.isArray(p.skills)&&p.skills.length<=6&&p.skills.every(text)
 }
-if(typeof module!=='undefined')Object.assign(module.exports,{validProfile,celebrityTypes})
+if(typeof module!=='undefined')Object.assign(module.exports,{validProfile,celebrityTypes,cities,cityName,distance})
