@@ -54,3 +54,5 @@ Each new commit should add a numbered Markdown entry here with Goal, Method, Che
 [011 · Celebrity and place booking](011-celebrity-booking.md)
 
 [012 · Admin, samples, location sort and fixes](012-admin-samples-ui.md)
+
+[013 · Profile details and popularity](013-profile-details.md)

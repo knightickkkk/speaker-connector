@@ -2,6 +2,10 @@ const $=id=>document.getElementById(id)
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const link=(url,label)=>url&&/^https:\/\//.test(url)?'<a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+label+' ↗</a>':''
 const keyOf=p=>p.id
+const short=n=>new Intl.NumberFormat('en-IN',{notation:'compact',maximumFractionDigits:1}).format(n)
+// Bands for the 0–100 popularity score calculated by the database.
+const tier=s=>s>=80?'Icon':s>=65?'Star':s>=45?'Popular':'Rising'
+const list=(title,items)=>items?.length?'<h3>'+title+'</h3><ul>'+items.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':''
 // Contact details unlocked by accepted bookings, keyed by celebrity id.
 const contacts=new Map()
 const tags=a=>'<div class="tags">'+a.map(t=>'<span>'+esc(t)+'</span>').join('')+'</div>'
@@ -50,7 +54,9 @@ function render(){
   const words=p.name.replace(/^(Dr|Prof|Ms|Mr)\.? +/i,'').split(/ +/).filter(Boolean)
   const active=saved.has(keyOf(p)),from=$('near').value,km=from?distance(from,p.city):Infinity
   return `<article data-id="${data.indexOf(p)}" data-type="${celebrityTypes.indexOf(p.types[0])}"><div class="row"><div class="avatar">${esc(words[0][0]+(words.length>1?words.at(-1)[0]:''))}</div><div class="corner">${p.is_demo?'<span class="sample">Sample</span>':''}<button class="bookmark ${active?'active':''}" aria-label="Save ${esc(p.name)}" aria-pressed="${active}"><svg width="21" height="23" viewBox="0 0 22 24" fill="${active?'currentColor':'none'}" stroke="currentColor" stroke-width="1.7"><path d="M4 3 Q4 2 6 2H16 Q18 2 18 4V21L11 16 4 21Z"/></svg></button></div></div>
-  <button class="name">${esc(p.name)}</button>${role(p)}${tags(p.types)}
+  <button class="name">${esc(p.name)}</button>${role(p)}<p class="snippet">${esc(p.bio)}</p>${tags(p.types)}
+  <div class="pop" title="Popularity score out of 100"><b>${p.popularity||0}</b><span>${tier(p.popularity||0)}</span><meter min="0" max="100" value="${p.popularity||0}" aria-label="Popularity"></meter></div>
+  ${p.accomplishments?.length?'<p class="win">🏆 '+esc(p.accomplishments[0])+'</p>':''}
   ${searching?'<div class="reason">'+(strong?(strong===total?'Matched':'Partial')+' · '+esc(reasons.join(', ')):'Related topic only · '+esc(near.join(', ')))+'</div>':''}
   <div class="row bottom"><span>${p.city?'📍 '+esc(p.city):''}${km<Infinity?' · '+(km?km.toLocaleString('en-IN')+' km':'here'):''}</span><button>View & book →</button></div></article>`
  }).join('')
@@ -73,7 +79,11 @@ function show(p){
  selected=p
  const contact=contacts.get(p.id)
  $('detail').innerHTML='<div class="meta">'+esc(p.types.join(' · '))+'</div><h2 id="profileName">'+esc(p.name)+'</h2>'+role(p)+tags(p.skills)+
- '<p class="bio">'+esc(p.bio)+'</p>'+(p.experience?'<p class="bio">'+esc(p.experience)+'</p>':'')+(p.city?'<p>'+esc(p.city)+'</p>':'')+
+ '<div class="stats"><div><b>'+(p.popularity||0)+'/100</b>'+tier(p.popularity||0)+'</div><div><b>'+short(p.followers||0)+'</b>Followers</div><div><b>'+(p.past_events?.length||0)+'</b>Past events</div><div><b>'+esc(p.city||'—')+'</b>Location</div></div>'+
+ '<h3>About</h3><p class="bio">'+esc(p.bio)+'</p>'+(p.experience?'<p class="bio">'+esc(p.experience)+'</p>':'')+
+ list('Accomplishments',p.accomplishments)+list('Past events',p.past_events)+
+ (p.languages?.length?'<p><strong>Languages:</strong> '+esc(p.languages.join(', '))+'</p>':'')+
+ '<small>Popularity combines followers (up to 50 points), past events (30) and accomplishments (20), as listed on the profile. Not independently verified.</small>'+
  '<div class="actions">'+link(p.linkedin,'LinkedIn')+(session&&session.kind!=='place'?'':'<button class="primary" data-book="one_to_one">Book a 1-to-1 session</button><button class="primary" data-book="event">Book an event at a location</button>')+'</div>'+
  (p.is_demo?'<p class="sample">Sample profile, not a real person. Requests go to the site admin.</p>':'')+
  (contact?'<p>'+esc([contact.email,contact.phone].filter(Boolean).join(' · '))+'</p>':'<small>Contact details, where on file, appear after a booking is accepted.</small>')

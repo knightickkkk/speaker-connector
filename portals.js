@@ -196,12 +196,16 @@ function onSave(form,action){
  }
 }
 const foot=label=>'<p role="status" id="saveMsg"></p><button class="primary" id="commitRecord">'+label+'</button></form>'
+const lineFields=['accomplishments','past_events']
 function editProfile(existing){
- const boss=admin(),d=existing||(boss?{}:{email:session.email})
+ const boss=admin(),d={...(existing||(boss?{}:{email:session.email}))}
+ for(const k of lineFields)if(d[k])d[k]=d[k].join('\n')
+ if(d.languages)d.languages=d.languages.join(', ')
  const form=openForm(boss?(existing?'Edit celebrity':'Add celebrity'):'Celebrity profile','<form id="record"><label class="drop">Autofill from CV<input type="file" id="cv" accept=".pdf,.docx,.txt"><small>Text PDF (first 10 pages), DOCX or TXT · 5 MB. The original stays in this tab.</small></label><div id="scan" role="status"></div>'+
   typeBoxes('Celebrity type * (choose one or more)')+
   '<div class="pairFields">'+field('name','Full or stage name','text',true)+field('role','Role or profession')+field('org','Affiliation')+field('city','City')+field('email','Contact email','email',!boss)+field('phone','Phone','tel')+'</div>'+
-  field('linkedin','LinkedIn profile','url')+field('skills','Topics · up to 6, separated by commas')+field('bio','About you','long',true)+field('experience','Past shows, talks and performances','long')+
+  field('linkedin','LinkedIn profile','url')+field('skills','Topics · up to 6, separated by commas')+field('bio','About you','long',true)+field('experience','Experience','long')+field('accomplishments','Accomplishments · one per line, up to 10','long')+field('past_events','Past events · one per line, up to 10','long')+
+  '<div class="pairFields">'+field('languages','Languages, separated by commas')+field('followers','Total social followers','number',false,'min="0" max="2000000000"')+'</div>'+
   '<label class="share"><input type="checkbox" id="share">Publish this profile. Anyone can see it. Email and phone are shown only to places with an accepted booking.</label>'+foot('Save profile'),d)
  $('share').checked=existing?!!existing.published:boss
  $('cv').onchange=async e=>{
@@ -227,6 +231,11 @@ function editProfile(existing){
   if(!values.name||!values.bio||(values.email?!validEmail(values.email):!boss))throw Error('Add a name, a short introduction and a valid email.')
   if(values.skills.length>6)throw Error('Use up to 6 topics.')
   if(values.linkedin&&!/^https:\/\/([\w-]+\.)?linkedin\.com\/in\//i.test(values.linkedin))throw Error('Use a full https://www.linkedin.com/in/ profile URL.')
+  for(const k of lineFields)values[k]=values[k].split('\n').map(v=>v.trim()).filter(Boolean)
+  values.languages=values.languages.split(',').map(v=>v.trim()).filter(Boolean)
+  values.followers=Number(values.followers||0)
+  if(lineFields.some(k=>values[k].length>10))throw Error('Use up to 10 accomplishments and 10 past events.')
+  if(values.languages.length>8)throw Error('Use up to 8 languages.')
   values.city=cityName(values.city)
   const record={...values,published:$('share').checked}
   await(boss?adminSave(record,existing):saveProfile(record))

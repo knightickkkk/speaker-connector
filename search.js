@@ -78,7 +78,7 @@ function engine(data){
  const docs=data.map(p=>{
   // Names are searchable separately. Do not combine a surname with a job title.
   const name=norm(p.name),skills=p.skills.map(norm)
-  const parts=[...p.skills,...(p.types||[]),p.org,p.role,p.city,p.bio,p.experience].filter(Boolean)
+  const parts=[...p.skills,...(p.types||[]),p.org,p.role,p.city,p.bio,p.experience,...(p.languages||[]),...(p.accomplishments||[])].filter(Boolean)
   const terms=new Map(),text=parts.map(norm).join('|')
   for(const [index,part] of parts.entries()){
    for(const [id,term] of parse(part).terms){

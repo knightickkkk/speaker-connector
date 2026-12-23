@@ -131,6 +131,7 @@ function findMatches(q,filter){
  return hits.sort((a,b)=>{
   if(near){const x=distance(near,a.p.city),y=distance(near,b.p.city);if(x!==y)return x<y?-1:1}
   if(sort==='location')return (cityName(a.p.city)||'~').localeCompare(cityName(b.p.city)||'~')||a.p.name.localeCompare(b.p.name)
+  if(sort==='popular')return (b.p.popularity||0)-(a.p.popularity||0)||a.p.name.localeCompare(b.p.name)
   if(sort==='name')return a.p.name.localeCompare(b.p.name)
   if(sort==='breadth')return b.p.skills.length-a.p.skills.length||b.score-a.score
   return b.score-a.score

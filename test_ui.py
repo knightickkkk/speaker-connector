@@ -162,11 +162,21 @@ with sync_playwright() as pw:
     # Admin, with enough profiles to need a second page from the API.
     towns = ("Mumbai","Chennai","Delhi")
     tables["celebrities"] += [dict(id=f"s{i}", owner=None, is_demo=True, published=True, name=f"Sample {i:04}", types=["Comedian"],
-        skills=[], role="", org="", city=towns[i % 3], bio="Sample.", experience="", linkedin="") for i in range(1005)]
+        skills=[], role="", org="", city=towns[i % 3], bio="Sample.", experience="", linkedin="",
+        accomplishments=["Won a sample award"], past_events=["Sample fest"], languages=["Hindi"], followers=5000, popularity=i % 90) for i in range(1005)]
     users["admin@example.org"] = {"id":"adm", "user_metadata":{}}
     tables["members"].append({"id":"adm", "kind":"admin"})
     page.reload()
     expect(page.locator("#summary")).to_contain_text("of 1,006")
+    page.select_option("#sort", "popular")
+    expect(page.locator("article").first.locator(".pop b")).to_have_text("89")
+    shot("12-popular")
+    page.locator(".name").first.click()
+    expect(page.locator("#detail")).to_contain_text("Won a sample award")
+    expect(page.locator("#detail")).to_contain_text("Past events")
+    shot("11-detail")
+    page.keyboard.press("Escape")
+    page.select_option("#sort", "score")
     page.select_option("#near", "Chennai")
     expect(page.locator("article").first).to_contain_text("Chennai · here")
     page.select_option("#near", "")
@@ -180,7 +190,7 @@ with sync_playwright() as pw:
     expect(page.locator("#adminCount")).to_contain_text("1,006")
     page.click("#create")
     page.check("input[value=Actor]")
-    fill(dict(name="Added By Admin", city="bangalore", bio="Direct entry."))
+    fill(dict(name="Added By Admin", city="bangalore", bio="Direct entry.", accomplishments="First\nSecond", languages="Hindi, English", followers="1200"))
     page.click("#commitRecord")
     expect(page.locator("#adminCount")).to_contain_text("1,007")
     page.fill("#adminFind", "Added By")
